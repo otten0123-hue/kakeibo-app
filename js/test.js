@@ -89,6 +89,46 @@ function unitTests() {
   const bs = C.budgetStatus({ budget: { total: 60000, items: [{ category: 'タバコ' }, { category: '小遣い' }, { category: '猫' }, { category: '食費' }] } }, ledger, '2026-12');
   eq('今月あと使えるお金', [bs.spent, bs.remaining], [580, 59420]);
   eq('予定の取引は数えない', C.budgetStatus({ budget: { total: 1000, items: [{ category: '食費' }] } }, [{ ...ex, status: 'planned' }], '2026-12').spent, 0);
+
+  line('<h2>生活費の予測</h2>');
+  const hist = (month, water) => ({ month, kind: 'legacy', hasLiving: true, byCat: { '水道': water } });
+  const H = [hist('2023-01', 1000), hist('2024-01', 6000), hist('2025-01', 7000), hist('2026-01', 8000)];
+  const fs = { budget: { total: 60000 } };
+  const f1 = C.forecastMonth(H, '2027-01', fs);
+  eq('同じ月の直近3年の平均（古い年は使わない）', [f1.water.amount, f1.water.basis], [7000, '過去3年の1月の平均']);
+  eq('暫定予算は設定の金額', f1.budget.amount, 60000);
+  const f2 = C.forecastMonth(H, '2027-05', fs);
+  eq('同じ月がなければ直近の平均', [f2.water.amount, f2.water.basis], [5500, '直近4か月の平均']);
+  eq('対象月より後の実績は使わない', C.forecastMonth(H, '2025-01', fs).water.amount, 3500);
+  const ol = C.livingOutlook({ months: H, plans: { months: [{ month: '2027-01', water: 5000, budget: { total: 60000 } }, { month: '2028-01', water: 3000 }] }, settings: fs }, '2027-01', 13);
+  const w = (r) => r.items.find((x) => x.key === 'water');
+  eq('予定5,000 / 予測7,000 → 差2,000は「多め」にしない', w(ol[0]).over, false);
+  eq('予定3,000 / 予測7,000 → 「多め」', w(ol[12]).over, true);
+  eq('予定がない項目は印なし', w(ol[1]).noPlan && !w(ol[1]).over, true);
+  eq('LIVING_ITEMS は Excel の支払列と同じ8項目', C.LIVING_ITEMS.map((i) => i.name).join(','), '暫定予算,髪・整体,水道,ガス・電気,クレカ（TF）,クレカ（UF）,クレカ（OKB）,住宅ローン');
+
+  line('<h2>給料</h2>');
+  const pay = (month, gross, net, kind = 'legacy') => ({ month, kind, gross, net });
+  const P = [pay('2026-01', 100000, 80000), pay('2026-02', 100000, 80000), pay('2026-03', 100000, 80000), pay('2026-04', 100000, 74000), pay('2026-05', 100000, 80000, 'planned')];
+  const tr2 = C.takeHomeRates(P);
+  eq('3か月そろうまでは平均なし', tr2[2].avg, null);
+  eq('手取率74%は平均80%から−6ポイントで注意', [Math.round(tr2[3].diff * 1000) / 10, tr2[3].alert], [-6, true]);
+  const iy = C.incomeByYear([pay('2025-06', 300000, 240000), ...P]);
+  eq('年合計（予定を含む）と実績だけ', [iy[1].gross, iy[1].grossActual, iy[1].plannedMonths], [500000, 400000, 1]);
+  eq('前年比', iy[1].grossDiff, 200000);
+
+  line('<h2>貯蓄</h2>');
+  const T = [{ month: '2025-12', kind: 'legacy', total: 1000000 }, { month: '2026-12', kind: 'planned', total: 2300000 }];
+  const sp = C.savingsProgress({ months: T, settings: { savings: { annualTarget: 1200000 } } }, '2026-06', 1500000);
+  eq('今年の増加・6月分までの目標・差', [sp.increase, sp.expected, sp.ahead], [500000, 600000, -100000]);
+  eq('予定どおりの年末', [sp.yearEndPlanTotal, sp.yearEndPlanIncrease], [2300000, 1300000]);
+  eq('利回り0%: 月1,000円×12か月', C.projectTotal(0, 1000, 0, 12), 12000);
+  eq('利回り年12%: 1か月で1%', C.projectTotal(100000, 0, 12, 1), 101000);
+  const pt = C.projectionTable({ start: 0, paces: [{ monthly: 1000 }], returnPct: 0, birthMonth: '1990-06', month: '2026-12' });
+  eq('生年月あり: 36歳6か月 → 40歳まで42か月', [pt[0].label, pt[0].months, pt[0].values[0]], ['40歳', 42, 42000]);
+  eq('生年月なし: 何年後', C.projectionTable({ start: 0, paces: [{ monthly: 1 }], returnPct: 0, birthMonth: null, month: '2026-12' })[0].label, '1年後');
+  const series = Array.from({ length: 15 }, (_, i) => ({ month: C.addMonths('2025-01', i), kind: 'legacy', total: 10000 * i }));
+  eq('実績ペース（直近12か月の平均増加）', C.actualPace(series), 10000);
 }
 
 // ---------- 照合 ----------

@@ -345,3 +345,210 @@ export function yen(n) {
   if (n == null) return '—';
   return (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('ja-JP');
 }
+
+// =====================================================================
+// 3つのセクション（生活費・給料・貯蓄）用の計算
+// =====================================================================
+
+// ---------- 生活費 ----------
+// Excelの「家計簿管理（支払）」の列と同じ項目。暫定予算はタバコ・小遣い・猫・食費の合計
+export const LIVING_ITEMS = [
+  { key: 'budget', name: '暫定予算', cats: ['タバコ', '小遣い', '猫', '食費'], col: null, note: 'タバコ・小遣い・猫・食費' },
+  { key: 'hairBody', name: '髪・整体', cats: ['髪・整体'], col: 'hairBody' },
+  { key: 'water', name: '水道', cats: ['水道'], col: 'water' },
+  { key: 'gasElec', name: 'ガス・電気', cats: ['ガス・電気'], col: 'gasElec' },
+  { key: 'cardTF', name: 'クレカ（TF）', cats: ['クレカ（TF）'], col: 'cardTF' },
+  { key: 'cardUF', name: 'クレカ（UF）', cats: ['クレカ（UF）'], col: 'cardUF' },
+  { key: 'cardOKB', name: 'クレカ（OKB）', cats: ['クレカ（OKB）'], col: 'cardOKB' },
+  { key: 'mortgage', name: '住宅ローン', cats: ['住宅ローン'], col: 'mortgage' },
+];
+
+// 月次サマリ（summarizeRecord / summarizeLedger の結果）→ 項目ごとの金額
+export function livingItems(s) {
+  const out = {};
+  for (const it of LIVING_ITEMS) out[it.key] = sum(it.cats.map((c) => (s && s.byCat && s.byCat[c]) || 0));
+  return out;
+}
+
+// 予定（plans.json の1か月）に入っている項目だけを返す（入っていない項目は undefined）
+export function planItems(rec) {
+  if (!rec) return {};
+  const out = {};
+  if (rec.budget && rec.budget.total != null) out.budget = rec.budget.total;
+  for (const it of LIVING_ITEMS) if (it.col && rec[it.col] != null) out[it.key] = rec[it.col];
+  return out;
+}
+
+// 予測: 過去の同じ月の実績（直近3年）の平均。なければ直近6か月の平均。暫定予算は設定の金額
+//   history: buildMonthly の結果のうち実績（legacy / actual）で、対象月より前のもの
+export function forecastMonth(history, month, settings) {
+  const done = history.filter((s) => s.kind !== 'planned' && s.hasLiving && s.month < month);
+  const same = done.filter((s) => s.month.slice(5) === month.slice(5)).sort((a, b) => b.month.localeCompare(a.month)).slice(0, 3);
+  const recent = [...done].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 6);
+  const out = {};
+  for (const it of LIVING_ITEMS) {
+    if (it.key === 'budget') {
+      const t = (settings && settings.budget && settings.budget.total) || 0;
+      out.budget = { amount: t, basis: '設定の暫定予算', samples: [] };
+      continue;
+    }
+    const src = same.length ? same : recent;
+    if (!src.length) { out[it.key] = { amount: null, basis: 'データなし', samples: [] }; continue; }
+    const samples = src.map((s) => ({ month: s.month, amount: livingItems(s)[it.key] }));
+    out[it.key] = {
+      amount: Math.round(sum(samples.map((x) => x.amount)) / samples.length),
+      basis: same.length ? `過去${same.length}年の${Number(month.slice(5))}月の平均` : `直近${recent.length}か月の平均`,
+      samples,
+    };
+  }
+  return out;
+}
+
+// 先の月の「予定」と「予測」を並べる。予測が予定より多くなりそうな項目に印を付ける
+export function livingOutlook({ months, plans, settings }, from, n = 12) {
+  const history = months.filter((s) => s.kind !== 'planned' && s.month < from);
+  const planMap = new Map(((plans && plans.months) || []).map((r) => [r.month, r]));
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const month = addMonths(from, i);
+    const plan = planItems(planMap.get(month));
+    const fc = forecastMonth(history, month, settings);
+    const items = LIVING_ITEMS.map((it) => {
+      const p = plan[it.key];
+      const f = fc[it.key];
+      const over = p != null && f.amount != null && f.amount - p >= Math.max(3000, p * 0.1);
+      return { ...it, plan: p ?? null, forecast: f.amount, basis: f.basis, samples: f.samples, over, noPlan: p == null };
+    });
+    const planned = items.filter((x) => x.plan != null && x.forecast != null);
+    rows.push({
+      month,
+      items,
+      // 予定との差は「予定が入っている項目」だけで比べる（予定がない項目を予測で埋めると差が消えてしまうため）
+      planDiff: planned.length ? sum(planned.map((x) => x.forecast - x.plan)) : null,
+      plannedCount: planned.length,
+      planTotal: sum(items.map((x) => x.plan ?? x.forecast ?? 0)),
+      forecastTotal: sum(items.map((x) => x.forecast ?? 0)),
+      overCount: items.filter((x) => x.over).length,
+    });
+  }
+  return rows;
+}
+
+// ---------- 給料 ----------
+// 年ごとの額面・手取・手取率。実績だけの合計と、予定を含めた見込みを分けて持つ
+export function incomeByYear(months) {
+  const map = new Map();
+  for (const s of months) {
+    const y = s.month.slice(0, 4);
+    if (!map.has(y)) map.set(y, { year: y, gross: 0, net: 0, grossActual: 0, netActual: 0, hasNet: false, plannedMonths: 0, months: [] });
+    const t = map.get(y);
+    t.months.push(s);
+    t.gross += s.gross || 0;
+    t.net += s.net || 0;
+    if (s.net != null) t.hasNet = true;
+    if (s.kind === 'planned') t.plannedMonths++;
+    else { t.grossActual += s.gross || 0; t.netActual += s.net || 0; }
+  }
+  const list = [...map.values()].sort((a, b) => a.year.localeCompare(b.year));
+  let prev = null;
+  for (const t of list) {
+    t.rate = t.hasNet && t.gross ? t.net / t.gross : null;
+    t.grossDiff = prev && prev.gross ? t.gross - prev.gross : null;
+    prev = t;
+  }
+  return list.filter((t) => t.gross || t.net);
+}
+
+// 月ごとの手取率と、直近12か月（額面・手取がそろう実績月）の平均との差。3ポイント以上ずれたら印
+export function takeHomeRates(months) {
+  const rows = [];
+  const past = [];
+  for (const s of [...months].sort((a, b) => a.month.localeCompare(b.month))) {
+    if (!s.gross || s.net == null) continue;
+    const rate = s.net / s.gross;
+    const base = past.slice(-12);
+    const avg = base.length >= 3 ? sum(base) / base.length : null;
+    const diff = avg == null ? null : rate - avg;
+    rows.push({ month: s.month, kind: s.kind, gross: s.gross, net: s.net, rate, avg, diff, alert: diff != null && Math.abs(diff) >= 0.03 });
+    if (s.kind !== 'planned') past.push(rate);
+  }
+  return rows;
+}
+
+// ---------- 貯蓄 ----------
+// 年間目標に対する進み具合
+//   now: 実績の資産合計（currentBalances から）/ month: 今の会計月
+export function savingsProgress({ months, settings }, month, nowTotal) {
+  const year = month.slice(0, 4);
+  const target = annualTarget(settings, null);
+  const lastPrev = months.filter((s) => s.kind !== 'planned' && s.month <= `${Number(year) - 1}-12`).pop();
+  const startTotal = lastPrev ? lastPrev.total : 0;
+  const elapsed = Number(month.slice(5)); // 今年に入って何か月目か（会計月）
+  const increase = nowTotal - startTotal;
+  const expected = target == null ? null : Math.round((target * elapsed) / 12);
+  // 予定の月が残っているときだけ「予定どおりの年末」を出す
+  const ys = months.filter((s) => s.month.startsWith(year));
+  const yearEndPlan = ys.some((s) => s.kind === 'planned') ? ys.pop() : null;
+  return {
+    year, target, startTotal, increase, elapsed, expected,
+    ahead: expected == null ? null : increase - expected,
+    ratio: target ? increase / target : null,
+    yearEndPlanTotal: yearEndPlan ? yearEndPlan.total : null,
+    yearEndPlanIncrease: yearEndPlan ? yearEndPlan.total - startTotal : null,
+  };
+}
+
+export function annualTarget(settings, fallback) {
+  const t = settings && settings.savings && settings.savings.annualTarget;
+  return t != null ? t : fallback;
+}
+
+// 直近12か月（実績）で1か月あたりいくら増えたか
+export function actualPace(months) {
+  const act = months.filter((s) => s.kind !== 'planned');
+  if (act.length < 2) return null;
+  const last = act[act.length - 1];
+  const base = act[Math.max(0, act.length - 13)];
+  const n = monthsBetween(base.month, last.month);
+  return n > 0 ? Math.round((last.total - base.total) / n) : null;
+}
+
+export function monthsBetween(a, b) {
+  const [ya, ma] = a.split('-').map(Number);
+  const [yb, mb] = b.split('-').map(Number);
+  return (yb * 12 + mb) - (ya * 12 + ma);
+}
+
+// 毎月 monthly 円ずつ増やし、年利 returnPct% で増えた場合の n か月後
+export function projectTotal(start, monthly, returnPct, n) {
+  const r = (returnPct || 0) / 100 / 12;
+  let v = start;
+  for (let i = 0; i < n; i++) v = v * (1 + r) + monthly;
+  return Math.round(v);
+}
+
+// 何歳でいくらになるか（生年月が未設定なら「何年後」）
+//   paces: [{ label, monthly }]
+export function projectionTable({ start, paces, returnPct, birthMonth, month }) {
+  const points = [];
+  if (birthMonth && /^\d{4}-\d{2}$/.test(birthMonth)) {
+    const ageMonths = monthsBetween(birthMonth, month);
+    const age = Math.floor(ageMonths / 12);
+    const ages = [];
+    for (let a = Math.ceil((age + 1) / 5) * 5; a <= 70; a += 5) ages.push(a);
+    for (const a of ages) points.push({ label: `${a}歳`, months: a * 12 - ageMonths });
+  } else {
+    for (const y of [1, 3, 5, 10, 20, 30]) points.push({ label: `${y}年後`, months: y * 12 });
+  }
+  return points.map((p) => ({
+    ...p,
+    values: paces.map((pc) => (pc.monthly == null ? null : projectTotal(start, pc.monthly, returnPct, p.months))),
+  }));
+}
+
+// 年末ごとの資産合計（実績）
+export function yearEndTotals(months) {
+  const out = new Map();
+  for (const s of months) if (s.kind !== 'planned') out.set(s.month.slice(0, 4), { year: s.month.slice(0, 4), month: s.month, total: s.total });
+  return [...out.values()];
+}
