@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#2e7d5b">
+  <!-- iPhone のホーム画面追加で全画面表示にする -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="家計簿">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <title>家計簿</title>
+</head>
+<body>
+  <header>
+    <h1>家計簿 <small>段階0 技術検証</small></h1>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>確認項目</h2>
+      <ul class="checks">
+        <li id="chk-standalone"><span class="mark">…</span><span class="label">ホーム画面アプリとして表示</span><span class="detail"></span></li>
+        <li id="chk-login"><span class="mark">…</span><span class="label">Googleログイン</span><span class="detail"></span></li>
+        <li id="chk-drive"><span class="mark">…</span><span class="label">ドライブのJSON読み書き</span><span class="detail"></span></li>
+      </ul>
+    </section>
+
+    <section class="card actions">
+      <button id="btn-login" type="button">Googleでログイン</button>
+      <button id="btn-drive" type="button" disabled>ドライブ読み書きテスト</button>
+      <button id="btn-logout" type="button" class="secondary" hidden>ログアウト</button>
+    </section>
+
+    <section class="card">
+      <h2>ログ</h2>
+      <ul id="log"></ul>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

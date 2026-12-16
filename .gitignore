@@ -1,0 +1,10 @@
+# データ・秘密情報は絶対にコミットしない（仕様書 2章 セキュリティ要件）
+*.xlsx
+*.xls
+*.csv
+*.pdf
+*.json
+source/
+data/
+private/
+.env*
