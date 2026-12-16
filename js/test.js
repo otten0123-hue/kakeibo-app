@@ -1,0 +1,180 @@
+// 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
+import * as C from './calc.js';
+
+const out = document.getElementById('out');
+let pass = 0;
+let fail = 0;
+
+function line(html, cls) {
+  const p = document.createElement('div');
+  if (cls) p.className = cls;
+  p.innerHTML = html;
+  out.appendChild(p);
+}
+function eq(name, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (ok) pass++; else fail++;
+  line(`${ok ? '✓' : '✕'} ${name}${ok ? '' : ` — 期待 ${JSON.stringify(expected)} / 実際 ${JSON.stringify(actual)}`}`, ok ? 'ok' : 'ng');
+  return ok;
+}
+function throws(name, fn) {
+  let ok = false;
+  try { fn(); } catch { ok = true; }
+  if (ok) pass++; else fail++;
+  line(`${ok ? '✓' : '✕'} ${name}`, ok ? 'ok' : 'ng');
+}
+function summary() {
+  document.getElementById('summary').innerHTML =
+    `<span class="${fail ? 'ng' : 'ok'}">合格 ${pass} / 不合格 ${fail}</span>`;
+}
+
+// ---------- 単体テスト ----------
+function unitTests() {
+  line('<h2>会計月（15日起点）</h2>');
+  eq('12/15 → 2026-12', C.accountingMonth('2026-12-15'), '2026-12');
+  eq('12/14 → 2026-11', C.accountingMonth('2026-12-14'), '2026-11');
+  eq('1/14 → 前年12月', C.accountingMonth('2027-01-14'), '2026-12');
+  eq('1/1 → 前年12月', C.accountingMonth('2027-01-01'), '2026-12');
+  eq('例: 12月分のクレカ(TF) 翌2日払い（1/2）→ 12月', C.accountingMonth('2027-01-02'), '2026-12');
+  eq('例: 住宅ローン 16日 → 当月', C.accountingMonth('2026-12-16'), '2026-12');
+  eq('例: ガス・電気 翌10日 → 前月', C.accountingMonth('2027-01-10'), '2026-12');
+  eq('例: クレカ(UF/OKB) 翌12日 → 前月', C.accountingMonth('2027-01-12'), '2026-12');
+  eq('例: 生活費・水道 26日 → 当月', C.accountingMonth('2026-12-26'), '2026-12');
+  eq('例: 11月分の給料 12/15支給 → 12月', C.accountingMonth('2026-12-15'), '2026-12');
+  eq('月末 3/31 → 3月', C.accountingMonth('2027-03-31'), '2027-03');
+  eq('うるう年 2/29 → 2月', C.accountingMonth('2028-02-29'), '2028-02');
+  eq('日時つきでも日付で判定', C.accountingMonth('2026-12-14T23:59:00+09:00'), '2026-11');
+  throws('不正な日付はエラー', () => C.accountingMonth('2026/12'));
+  eq('会計月の日数 12月=31', C.daysInAccountingMonth('2026-12'), 31);
+  eq('会計月の日数 2028-02=29', C.daysInAccountingMonth('2028-02'), 29);
+  eq('addMonths 2026-12 +1', C.addMonths('2026-12', 1), '2027-01');
+  eq('addMonths 2027-01 -1', C.addMonths('2027-01', -1), '2026-12');
+
+  line('<h2>暫定予算の内訳</h2>');
+  const s0 = { tobacco: { packsPerDay: 1, prices: [] } };
+  eq('値段未設定: 元データの内訳どおり', C.splitBudget({ total: 60000, parts: [10000, 20000, 5000, 25000] }, '2026-12', s0),
+    { 'タバコ': 10000, '小遣い': 20000, '猫': 5000, '食費': 25000 });
+  const s1 = { tobacco: { packsPerDay: 1, prices: [{ from: '2020-01', price: 500 }, { from: '2026-10', price: 600 }] } };
+  eq('値段設定あり（2026-12: 600円×31日）', C.splitBudget({ total: 60000, parts: [10000, 20000, 5000, 25000] }, '2026-12', s1),
+    { 'タバコ': 18600, '小遣い': 11400, '猫': 5000, '食費': 25000 });
+  eq('2つ分けの月（2021-02: 500円×28日）', C.splitBudget({ total: 30000, parts: [10000, 20000] }, '2021-02', s1),
+    { 'タバコ': 14000, '小遣い': 16000 });
+  const split = C.splitBudget({ total: 30000, parts: [10000, 20000] }, '2021-03', s1);
+  eq('内訳を変えても合計は変わらない', split['タバコ'] + split['小遣い'], 30000);
+
+  line('<h2>取引の作成</h2>');
+  const settings = { monthStartDay: 15, categories: [{ name: '食費', group: 'living' }, { name: '給与', group: 'income' }, { name: '旅行', group: 'special' }] };
+  const [ex] = C.makeEntries({ type: 'expense', date: '2027-01-02', amount: '580', account: 'cash', category: '食費', memo: ' コンビニ ' }, settings);
+  eq('支出はマイナス', ex.amount, -580);
+  eq('会計月を自動判定', ex.month, '2026-12');
+  eq('メモの前後の空白を除く', ex.memo, 'コンビニ');
+  eq('id は UUID 形式', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ex.id), true);
+  const [ov] = C.makeEntries({ type: 'expense', date: '2027-01-02', amount: 100, account: 'cash', category: '食費', month: '2027-01', monthOverridden: true }, settings);
+  eq('会計月の手動上書き', [ov.month, ov.monthOverridden], ['2027-01', true]);
+  const tr = C.makeEntries({ type: 'transfer', date: '2026-12-26', amount: 110000, account: 'salary', toAccount: 'aeon' }, settings);
+  eq('振替は2件1組', [tr.length, tr[0].amount, tr[1].amount, tr[0].transferId === tr[1].transferId], [2, -110000, 110000, true]);
+  throws('金額0はエラー', () => C.makeEntries({ type: 'expense', date: '2026-12-20', amount: 0, account: 'cash', category: '食費' }, settings));
+  throws('振替先が同じ口座はエラー', () => C.makeEntries({ type: 'transfer', date: '2026-12-20', amount: 1, account: 'aeon', toAccount: 'aeon' }, settings));
+
+  line('<h2>取引からの月次集計</h2>');
+  const [inc] = C.makeEntries({ type: 'income', date: '2026-12-15', amount: 400000, account: 'salary', category: '給与', gross: 520000 }, settings);
+  const [trip] = C.makeEntries({ type: 'expense', date: '2026-12-20', amount: 50000, account: 'aeon', category: '旅行', memo: '旅行' }, settings);
+  const ledger = [ex, inc, trip, ...tr];
+  const sm = C.summarizeLedger(ledger, '2026-12', settings);
+  eq('生活費は living の支出だけ', sm.living, 580);
+  eq('手取・額面', [sm.net, sm.gross], [400000, 520000]);
+  eq('貯金（給与→イオンの振替）', sm.saving.aeon, 110000);
+  eq('イオンの増減 = 貯金 − 旅行', sm.flow.aeon, 60000);
+  eq('振替は支出に数えない', sm.byCat['振替'], undefined);
+  const bs = C.budgetStatus({ budget: { total: 60000, items: [{ category: 'タバコ' }, { category: '小遣い' }, { category: '猫' }, { category: '食費' }] } }, ledger, '2026-12');
+  eq('今月あと使えるお金', [bs.spent, bs.remaining], [580, 59420]);
+  eq('予定の取引は数えない', C.budgetStatus({ budget: { total: 1000, items: [{ category: '食費' }] } }, [{ ...ex, status: 'planned' }], '2026-12').spent, 0);
+}
+
+// ---------- 照合 ----------
+async function readFiles(files) {
+  const got = {};
+  for (const f of files) {
+    const name = f.name.replace(/\.json$/, '');
+    got[name] = JSON.parse(await f.text());
+  }
+  return got;
+}
+
+function reconcile({ 'legacy-monthly': legacy, plans, settings, check }) {
+  line('<h2>移行データの照合（Excelの計算結果と比べる）</h2>');
+  if (!legacy || !plans || !settings || !check) {
+    line('4つのファイル（legacy-monthly / plans / settings / check）を選んでください', 'ng');
+    return;
+  }
+  const months = C.buildMonthly({ legacy, plans, ledger: [], settings });
+  const byMonth = new Map(months.map((m) => [m.month, m]));
+  const checkByMonth = new Map(check.months.map((m) => [m.month, m]));
+
+  // Excel の生活費合計(H) = 生活費 + イオンへの定期貯金 (+ 一部の月だけ UFJ 積立)
+  const hOf = (s) => {
+    const c = checkByMonth.get(s.month);
+    return s.living + s.saving.aeon + (c && c.livingIncludesUfj ? s.saving.ufj : 0);
+  };
+
+  // 年ごとの合計
+  const rows = [];
+  let yOk = 0;
+  for (const cy of check.years) {
+    const ms = months.filter((m) => m.month.startsWith(String(cy.year)));
+    const gross = ms.reduce((a, m) => a + (m.gross || 0), 0);
+    const net = ms.reduce((a, m) => a + (m.net || 0), 0);
+    const h = ms.reduce((a, m) => a + hOf(m), 0);
+    const ok = gross === (cy.gross || 0) && net === (cy.net || 0) && h === (cy.living || 0);
+    if (ok) { pass++; yOk++; } else fail++;
+    rows.push(`<tr class="${ok ? 'ok' : 'ng'}"><td>${cy.year}</td><td>${C.yen(gross)}</td><td>${C.yen(cy.gross)}</td><td>${C.yen(net)}</td><td>${C.yen(cy.net)}</td><td>${C.yen(h)}</td><td>${C.yen(cy.living)}</td><td>${ok ? '✓' : '✕'}</td></tr>`);
+  }
+  line(`<table><tr><th>年</th><th>額面(アプリ)</th><th>額面(Excel)</th><th>手取(アプリ)</th><th>手取(Excel)</th><th>生活費H(アプリ)</th><th>生活費H(Excel)</th><th></th></tr>${rows.join('')}</table>`);
+  line(`年合計: ${yOk} / ${check.years.length} 年一致`, yOk === check.years.length ? 'ok' : 'ng');
+
+  // 月ごとの残高・資産合計・生活費
+  let mOk = 0;
+  let mAll = 0;
+  const bad = [];
+  for (const c of check.months) {
+    const s = byMonth.get(c.month);
+    if (!s) { bad.push(`${c.month}: アプリに月がない`); continue; }
+    const pairs = [['イオン', s.balance.aeon, c.aeon], ['UFJ', s.balance.ufj, c.ufj], ['楽天', s.balance.rakuten, c.rakuten], ['資産合計', s.total, c.total], ['生活費H', hOf(s), c.living]];
+    for (const [label, a, e] of pairs) {
+      if (e == null) continue; // Excel 側が空欄（2020/8 以前など）
+      mAll++;
+      if (a === e) mOk++; else bad.push(`${c.month} ${label}: アプリ ${C.yen(a)} / Excel ${C.yen(e)}`);
+    }
+  }
+  if (bad.length) { fail++; bad.slice(0, 30).forEach((b) => line('✕ ' + b, 'ng')); } else pass++;
+  line(`月ごとの照合（残高・資産合計・生活費H）: ${mOk} / ${mAll} 項目一致`, mOk === mAll ? 'ok' : 'ng');
+
+  // 2026年11月末（仕様書8章）
+  const nov = byMonth.get('2026-11');
+  line(`2026年11月末: イオン ${C.yen(nov.balance.aeon)} / UFJ ${C.yen(nov.balance.ufj)} / 楽天(元本) ${C.yen(nov.balance.rakuten)} / 資産合計 ${C.yen(nov.total)}`);
+  const cur = C.currentBalances({ legacy, ledger: [], settings });
+  eq('取引ゼロのときの現在残高 = 2026年11月末', C.assetTotal(cur.balance, settings), nov.total);
+
+  // タバコの値段を設定しても合計が変わらないこと
+  const s2 = JSON.parse(JSON.stringify(settings));
+  s2.tobacco = { packsPerDay: 1, prices: [{ from: '2015-01', price: 520 }] };
+  const m2 = C.buildMonthly({ legacy, plans, ledger: [], settings: s2 });
+  eq('タバコの値段を変えても生活費の合計は同じ', m2.reduce((a, m) => a + m.living, 0), months.reduce((a, m) => a + m.living, 0));
+  summary();
+}
+
+unitTests();
+summary();
+// ファイルは何回かに分けて選んでもよい（4つそろったら照合する）
+const loaded = {};
+document.getElementById('files').addEventListener('change', async (e) => {
+  Object.assign(loaded, await readFiles(e.target.files));
+  e.target.value = '';
+  const names = ['legacy-monthly', 'plans', 'settings', 'check'];
+  const missing = names.filter((n) => !loaded[n]);
+  if (missing.length) {
+    line(`読み込み済み: ${Object.keys(loaded).join(', ')}（あと: ${missing.join(', ')}）`);
+    return;
+  }
+  reconcile(loaded);
+});

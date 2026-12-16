@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>家計簿 テスト</title>
+<style>
+  body { font-family: -apple-system, "Yu Gothic UI", Meiryo, sans-serif; margin: 16px; font-size: 14px; }
+  .ok { color: #2e7d5b; } .ng { color: #c0392b; font-weight: bold; }
+  table { border-collapse: collapse; margin: 8px 0; } td, th { border: 1px solid #ddd; padding: 2px 8px; text-align: right; }
+  #summary { font-size: 18px; font-weight: bold; margin: 12px 0; }
+</style>
+</head>
+<body>
+<h1>計算テスト・移行データの照合</h1>
+<p>単体テストは自動で実行します。照合は、移行で作った <code>legacy-monthly.json</code>・<code>plans.json</code>・<code>settings.json</code>・<code>check.json</code> を選ぶと実行します（ファイルはこの画面の中で読むだけで、どこにも送りません）。</p>
+<input type="file" id="files" multiple accept=".json,application/json">
+<div id="summary"></div>
+<div id="out"></div>
+<script type="module" src="js/test.js"></script>
+</body>
+</html>

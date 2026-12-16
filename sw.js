@@ -1,11 +1,14 @@
 // サービスワーカー: 同じオリジンの画面ファイルだけをキャッシュする（家計データはキャッシュしない）
 // ネット優先・失敗時だけキャッシュを返す。更新したら CACHE の番号を上げる。
-const CACHE = 'kakeibo-shell-v0.3';
+const CACHE = 'kakeibo-shell-v1.0';
 const SHELL = [
   './',
   './index.html',
   './style.css',
-  './app.js',
+  './js/app.js',
+  './js/calc.js',
+  './js/drive.js',
+  './js/store.js',
   './config.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

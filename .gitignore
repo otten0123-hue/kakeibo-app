@@ -8,3 +8,5 @@ source/
 data/
 private/
 .env*
+
+_local/
