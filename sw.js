@@ -1,6 +1,6 @@
 // サービスワーカー: 同じオリジンの画面ファイルだけをキャッシュする（家計データはキャッシュしない）
 // ネット優先・失敗時だけキャッシュを返す。更新したら CACHE の番号を上げる。
-const CACHE = 'kakeibo-shell-v0.1';
+const CACHE = 'kakeibo-shell-v0.2';
 const SHELL = [
   './',
   './index.html',
@@ -30,7 +30,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return; // Google API などは素通し
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' }) // ブラウザのHTTPキャッシュも毎回サーバーに確認する
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
