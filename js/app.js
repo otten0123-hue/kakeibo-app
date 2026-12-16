@@ -1,8 +1,8 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「生活費・給料・貯蓄」＋設定。
-import * as C from './calc.js';
-import * as D from './drive.js';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets } from './store.js';
+import * as C from './calc.js?v=6';
+import * as D from './drive.js?v=6';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets } from './store.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));

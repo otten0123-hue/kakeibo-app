@@ -1,5 +1,5 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js';
+import * as C from './calc.js?v=6';
 
 const out = document.getElementById('out');
 let pass = 0;
