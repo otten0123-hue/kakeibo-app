@@ -280,3 +280,9 @@ button.add .ico { width: 16px; height: 16px; }
 .fab.labeled { width: auto; padding: 0 18px 0 14px; }
 .fab.labeled .fab-label { display: inline; }
 .pay-box { margin-top: 12px; border-top: 1px solid var(--line-strong); padding-top: 4px; }
+.import-card { border-color: var(--accent); }
+.import-card .check { margin: 4px 0; font-size: 13px; }
+button.tr.has-slip { cursor: pointer; }
+.tr .tag { margin-left: 6px; margin-right: 0; vertical-align: 1px; }
+.slip + .slip { margin-top: 14px; border-top: 1px solid var(--line-strong); padding-top: 6px; }
+#slip-dialog .kv { font-size: 13.5px; }

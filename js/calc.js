@@ -190,7 +190,7 @@ export function categoryGroups(settings) {
 // 全期間の月次サマリを月順に並べる。
 //   legacy: Excel移行分 / plans: 予定 / ledger: 取引
 //   ledgerStartMonth 以降は、取引がある月は取引、ない月は予定を使う
-export function buildMonthly({ legacy, plans, ledger, settings }) {
+export function buildMonthly({ legacy, plans, ledger, settings, payslips }) {
   const start = (settings && settings.ledgerStartMonth) || '9999-12';
   const map = new Map();
   for (const r of (legacy && legacy.months) || []) {
@@ -204,6 +204,7 @@ export function buildMonthly({ legacy, plans, ledger, settings }) {
     if (m >= start) map.set(m, summarizeLedger(ledger, m, settings));
   }
   const months = [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
+  applyPayslips(months, payslips, start);
   attachPay(months);
   // 残高（累計）を付ける。予定の月は見込み
   const bal = { aeon: 0, ufj: 0, rakuten: 0 };
@@ -658,6 +659,7 @@ export function incomeMonths(months, year) {
       bonusNet: p && !p.mixed && p.bonus ? p.bonusNet : null,
       mixed: !!(p && p.mixed),
       rate: r ? r.rate : null, diff: r ? r.diff : null, alert: r ? r.alert : false,
+      slips: (s && s.slips) || [], slipFix: (s && s.slipFix) || null,
     });
   }
   return rows;
@@ -932,4 +934,71 @@ export function normalizeSettings(settings) {
   const names = [...((s.living.custom || []).map((c) => c.name)), ...Object.values(s.living.items || {}).map((o) => o.name)].filter(Boolean);
   for (const n of names) if (!s.categories.some((x) => x.name === n)) s.categories.push({ name: n, group: 'living' });
   return s;
+}
+
+// =====================================================================
+// 給与明細（段階2）
+// =====================================================================
+// 明細から読んだ値を、保存する形にする。key が同じ明細は同じもの（二重に取り込まない）
+export function payslipRecord(slip, { file = '', source = 'gmail' } = {}, now = new Date()) {
+  const key = `${slip.kind}-${slip.titleMonth}-${slip.gross}-${slip.net}`;
+  return {
+    key, kind: slip.kind, titleMonth: slip.titleMonth, workMonth: slip.workMonth, payMonth: slip.payMonth,
+    payDate: `${slip.payMonth}-15`,
+    gross: slip.gross, deductTotal: slip.deductTotal, net: slip.net, bank: slip.bank ?? null, cash: slip.cash ?? null,
+    pay: slip.pay, deduct: slip.deduct, work: slip.work || {},
+    checks: slip.checks, file, source, importedAt: isoLocal(now),
+  };
+}
+
+// 明細 → 給与・賞与の入金（アプリで記録している月だけ）。
+//   同じ明細の入金があれば何もしない。手で入れた同じ月の「給与／賞与」があれば、その記録を明細の値に直す
+export function payslipEntries(rec, ledger, settings, now = new Date()) {
+  const start = (settings && settings.ledgerStartMonth) || '9999-12';
+  if (rec.payMonth < start) return { upsert: [], note: 'Excelの期間（入金は記録しない）' };
+  const category = rec.kind === 'bonus' ? '賞与' : '給与';
+  const list = (ledger || []).filter((e) => e.type === 'income' && e.category === category && e.month === rec.payMonth);
+  if (list.some((e) => e.payslipKey === rec.key)) return { upsert: [], note: '入金は記録済み' };
+  const manual = list.find((e) => !e.payslipKey);
+  if (manual) {
+    return {
+      upsert: [{ ...manual, amount: rec.net, gross: rec.gross, payslipKey: rec.key, updatedAt: isoLocal(now) }],
+      note: manual.amount === rec.net ? '手入力の入金に明細をつないだ' : `手入力の入金 ${yen(manual.amount)} を明細の ${yen(rec.net)} に直した`,
+    };
+  }
+  const [e] = makeEntries({ type: 'income', amount: rec.net, date: rec.payDate, month: rec.payMonth, account: 'salary', category, gross: rec.gross, memo: rec.kind === 'bonus' ? '賞与明細' : `${Number(rec.workMonth.slice(5))}月分の給料（明細）`, source: 'payslip' }, settings, now);
+  e.payslipKey = rec.key;
+  return { upsert: [e], note: '入金を記録' };
+}
+
+// 月次に明細の値を当てる: 給料と賞与の内訳は明細どおり。Excelの月は額面・手取も明細の値にする（Excelの打ち間違いを直す）
+export function applyPayslips(months, payslips, start = '9999-12') {
+  const slips = (payslips && payslips.slips) || [];
+  if (!slips.length) return;
+  const by = new Map();
+  for (const sl of slips) (by.get(sl.payMonth) || by.set(sl.payMonth, []).get(sl.payMonth)).push(sl);
+  for (const s of months) {
+    const list = by.get(s.month);
+    if (!list || s.kind === 'planned') continue;
+    const part = (k, f) => sum(list.filter((x) => x.kind === k).map((x) => x[f]));
+    const hasSal = list.some((x) => x.kind === 'salary');
+    const hasBon = list.some((x) => x.kind === 'bonus');
+    const pay = { salary: part('salary', 'gross'), bonus: part('bonus', 'gross'), salaryNet: part('salary', 'net'), bonusNet: part('bonus', 'net'), mixed: false, fromSlip: true };
+    const g = sum(list.map((x) => x.gross));
+    const n = sum(list.map((x) => x.net));
+    if (s.month < start && s.gross != null) {
+      const rest = s.gross - g;
+      // 明細がそろっていない月（給料だけ・賞与だけ）は、足りない分を Excel の値から出す
+      if (rest > 1000 && hasSal && !hasBon) { pay.bonus = rest; pay.bonusNet = s.net != null ? s.net - n : null; pay.partial = true; }
+      else if (rest > 1000 && hasBon && !hasSal) { pay.salary = rest; pay.salaryNet = s.net != null ? s.net - n : null; pay.partial = true; }
+      else {
+        // 明細がそろっている月は、額面・手取も明細の値にする（Excelの打ち間違いを直す）
+        if (g !== s.gross || n !== s.net) s.slipFix = { gross: s.gross, net: s.net };
+        s.gross = g;
+        s.net = n;
+      }
+    }
+    s.pay = pay;
+    s.slips = list;
+  }
 }

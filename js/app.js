@@ -1,9 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定・プラス／赤＝マイナス・赤字／青＝見立て・予定・未記録（未確定）
-import * as C from './calc.js?v=9';
-import * as D from './drive.js?v=9';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets } from './store.js?v=9';
+import * as C from './calc.js?v=10';
+import * as D from './drive.js?v=10';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips } from './store.js?v=10';
+import * as P from './payslip.js?v=10';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -198,7 +199,7 @@ function planDeposit(acc, m) {
 let cache = null; // 1回の描画で使う集計（毎回計算し直す。保存はしない）
 function compute() {
   const s = state.settings;
-  const months = C.buildMonthly({ legacy: state.legacy, plans: state.plans, ledger: state.ledger, settings: s });
+  const months = C.buildMonthly({ legacy: state.legacy, plans: state.plans, ledger: state.ledger, settings: s, payslips: state.payslips });
   const ctx = { legacy: state.legacy, ledger: state.ledger, settings: s };
   cache = { months, ctx, sb: C.savingBalances(ctx, thisMonth(), planDeposit), moves: C.savingMoves(ctx) };
 }
@@ -566,6 +567,7 @@ async function deleteItem() {
 // 給料
 // =====================================================================
 function renderIncome() {
+  renderImportCard();
   const years = C.incomeByYear(cache.months);
   const cy = thisMonth().slice(0, 4);
   const t = years.find((y) => y.year === cy);
@@ -612,11 +614,21 @@ function renderIncome() {
       continue;
     }
     const salRate = r.bonus ? (r.salaryNet != null ? r.salaryNet / r.salary : null) : r.rate;
-    out.push(row(cls, when(`${work}月分の給料${r.status === 'planned' ? '（予定）' : ''}`), tn(C.yen(r.salary), c),
+    // 明細がある行は押すと中身を出す
+    const slipRow = (rcls, kind, ...cellsIn) => {
+      const list = r.slips.filter((x) => x.kind === kind);
+      return list.length ? h('button', { type: 'button', class: `tr ${rcls} has-slip`, onclick: () => openSlips(list) }, ...cellsIn) : row(rcls, ...cellsIn);
+    };
+    const salWhen = when(`${work}月分の給料${r.status === 'planned' ? '（予定）' : ''}`);
+    if (r.slips.some((x) => x.kind === 'salary')) salWhen.append(h('span', { class: 'tag k-deposit' }, '明細'));
+    out.push(slipRow(cls, 'salary', salWhen, tn(C.yen(r.salary), c),
       tn(r.salaryNet == null ? '—' : C.yen(r.salaryNet), c), tn(pct(salRate), r.alert ? 'ng' : c)));
+    if (r.slipFix) out.push(row('note', h('span', { class: 'sub' }, `Excelの値（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）を明細の値に直して表示`)));
     if (r.bonus) {
       const bRate = r.bonusNet != null ? r.bonusNet / r.bonus : null;
-      out.push(row(`${cls} bonus`, h('span', { class: c }, '賞与', h('div', { class: `sub ${c}` }, `${mm}月支給`)), tn(C.yen(r.bonus), c),
+      const bWhen = h('span', { class: c }, '賞与', h('div', { class: `sub ${c}` }, `${mm}月支給`));
+      if (r.slips.some((x) => x.kind === 'bonus')) bWhen.append(h('span', { class: 'tag k-deposit' }, '明細'));
+      out.push(slipRow(`${cls} bonus`, 'bonus', bWhen, tn(C.yen(r.bonus), c),
         tn(r.bonusNet == null ? '—' : C.yen(r.bonusNet), c), tn(pct(bRate), c)));
       if (r.salaryNet == null && r.net != null) out.push(row('note', h('span', { class: 'sub' }, `この月の手取は、給料と賞与の合計で ${C.yen(r.net)}`)));
     }
@@ -1163,6 +1175,149 @@ async function deleteEntry() {
 }
 
 // =====================================================================
+// 給与明細の取り込み（段階2）
+// =====================================================================
+// パスワードはコードにもドライブにも置かない。入力したものを、選んだときだけこの端末（ブラウザ）に記憶する
+const PW_KEY = 'kakeibo.payslipPassword';
+const savedPassword = () => localStorage.getItem(PW_KEY) || '';
+const ui2 = { importing: false, log: [] };
+
+// 1つの明細PDFを読む → 明細の値・暗号を外したPDF・入金の記録を作る（保存はまだ）
+async function readSlipFile(bytes, name, password) {
+  const { slip, img } = await P.readPayslipPdf(bytes, password);
+  if (!Object.values(slip.checks).every(Boolean)) {
+    throw new Error(`確かめ算が合いません（総支給額 ${yen(slip.gross)}・控除計 ${yen(slip.deductTotal)}・差引 ${yen(slip.net)}）`);
+  }
+  if (slip.warnings.length) throw new Error(slip.warnings.join('／'));
+  return { rec: C.payslipRecord(slip, { file: name }), pdf: P.plainPdf(img) };
+}
+
+// 明細のPDF（暗号を外したもの）を payslips-pdf/YYYY/ に保存
+async function savePlainPdf(rec, pdf) {
+  const root = state.folders.root;
+  const dir = await D.ensureFolder(await D.ensureFolder(root, 'payslips-pdf'), rec.payMonth.slice(0, 4));
+  const label = rec.kind === 'bonus' ? '賞与明細' : '給料明細';
+  const same = ((state.payslips && state.payslips.slips) || []).filter((x) => x.payMonth === rec.payMonth && x.kind === rec.kind && x.key !== rec.key).length;
+  return D.writeBytes(dir, `${rec.payMonth}_${label}${same ? `_${same + 1}` : ''}.pdf`, pdf);
+}
+
+// まとめて取り込む。files: [{ name, bytes, inboxId? }]
+async function importSlips(files, password, log) {
+  const known = new Set(((state.payslips && state.payslips.slips) || []).map((s) => s.key));
+  const recs = [];
+  const done = [];
+  let needPw = 0;
+  for (const f of files) {
+    try {
+      if (P.isEncrypted(f.bytes) && !password) throw new P.PasswordError('パスワードが必要です');
+      const { rec, pdf } = await readSlipFile(f.bytes, f.name, password);
+      const label = `${monthLabel(rec.payMonth)} ${rec.kind === 'bonus' ? '賞与' : '給料'}（手取 ${C.yen(rec.net)}）`;
+      if (known.has(rec.key) || recs.some((r) => r.key === rec.key)) {
+        log(`${f.name}: ${label} は取り込み済み`, 'muted');
+      } else {
+        rec.pdfId = await savePlainPdf(rec, pdf);
+        recs.push(rec);
+        log(`${label} を読みました`, 'ok');
+      }
+      done.push(f);
+    } catch (e) {
+      if (e instanceof P.PasswordError) needPw++;
+      log(`${f.name}: ${e.message}`, 'error');
+    }
+  }
+  if (recs.length) {
+    await savePayslips(recs);
+    const upsert = [];
+    let ledger = [...state.ledger];
+    for (const rec of recs) {
+      const r = C.payslipEntries(rec, ledger, state.settings);
+      upsert.push(...r.upsert);
+      ledger = ledger.filter((e) => !r.upsert.some((u) => u.id === e.id)).concat(r.upsert);
+      if (r.upsert.length) log(`${monthLabel(rec.payMonth)}: ${r.note}`, 'ok');
+    }
+    if (upsert.length) await saveEntries({ upsert });
+  }
+  // 読めた・取り込み済みの明細は inbox から外す（ドライブのゴミ箱へ）
+  for (const f of done) if (f.inboxId) await D.trash(f.inboxId);
+  state.payslipInbox = state.payslipInbox.filter((x) => !done.some((f) => f.inboxId === x.id));
+  return { added: recs.length, needPw };
+}
+
+// 給料の画面の上: Gmail から届いた明細の取り込み
+function renderImportCard() {
+  const box = $('in-import');
+  const n = state.payslipInbox.length;
+  box.hidden = !n && !ui2.log.length;
+  if (box.hidden) return;
+  const pw = h('input', { type: 'password', autocomplete: 'off', placeholder: '明細のパスワード', 'aria-label': '明細のパスワード', value: savedPassword() });
+  const remember = h('input', { type: 'checkbox', checked: !!savedPassword() });
+  const btn = h('button', { type: 'button', class: 'full', disabled: ui2.importing || !n }, ui2.importing ? '取り込み中…' : `取り込む（${n}件）`);
+  btn.addEventListener('click', async () => {
+    ui2.importing = true;
+    ui2.log = [];
+    renderImportCard();
+    const password = pw.value;
+    try {
+      const files = [];
+      for (const f of state.payslipInbox) files.push({ name: f.name, inboxId: f.id, bytes: await D.readBytes(f.id) });
+      const r = await importSlips(files, password, (t, cls) => ui2.log.push([t, cls]));
+      if (remember.checked && password && !r.needPw) localStorage.setItem(PW_KEY, password);
+      if (!remember.checked) localStorage.removeItem(PW_KEY);
+      if (r.added) renderAll();
+    } catch (e) {
+      ui2.log.push([e.message, 'error']);
+    }
+    ui2.importing = false;
+    renderImportCard();
+  });
+  fill(box,
+    h('h2', {}, n ? `給与明細が届いています（${n}件）` : '給与明細の取り込み'),
+    n ? h('p', { class: 'sub' }, 'Gmailから届いた明細PDFを読んで、明細の値と給与の入金を記録します。') : null,
+    n ? h('div', { class: 'tbl form' }, h('label', { class: 'tr' }, h('span', {}, 'パスワード'), pw)) : null,
+    n ? h('label', { class: 'check' }, remember, 'この端末に記憶する（ドライブには保存しない）') : null,
+    n ? btn : null,
+    ui2.log.length ? h('ul', { class: 'plain' }, ui2.log.map(([t, cls]) => h('li', { class: cls || '' }, t))) : null,
+    !n && ui2.log.length ? h('button', { type: 'button', class: 'link', onclick: () => { ui2.log = []; renderImportCard(); } }, '閉じる') : null);
+}
+
+// 設定から: 手元の明細PDFを選んで取り込む
+async function importPickedSlips(ev) {
+  const picked = [...ev.target.files];
+  ev.target.value = '';
+  const log = $('s-slip-log');
+  log.replaceChildren();
+  const add = (t, cls) => log.append(h('li', { class: cls || '' }, t));
+  const files = [];
+  for (const f of picked) files.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+  let password = savedPassword();
+  if (files.some((f) => P.isEncrypted(f.bytes)) && !password) password = prompt('明細のパスワード（パスワード付きのPDFがあります）') || '';
+  try {
+    const r = await importSlips(files, password, add);
+    add(`取り込み ${r.added}件`, 'ok');
+    if (r.added) renderAll();
+  } catch (e) {
+    add(e.message, 'error');
+  }
+}
+
+// 明細の中身（支給・控除）
+function openSlips(list) {
+  const s0 = list[0];
+  $('sl-title').textContent = `${monthLabel(s0.payMonth)} ${s0.kind === 'bonus' ? '賞与' : '給料'}の明細`;
+  fill($('sl-body'), list.map((s) => h('div', { class: 'slip' },
+    s0.kind === 'salary' ? h('div', { class: 'sub' }, `${Number(s.workMonth.slice(5))}月分（${s.workMonth.slice(0, 4)}年）・${Number(s.payMonth.slice(5))}月${startDay()}日支給`) : h('div', { class: 'sub' }, `${Number(s.payMonth.slice(5))}月支給`),
+    h('div', { class: 'sub list-head' }, '支給'),
+    s.pay.map((it) => kv(it.name, C.yen(it.amount))),
+    kv('総支給額', C.yen(s.gross), 'strong'),
+    h('div', { class: 'sub list-head' }, '控除'),
+    s.deduct.map((it) => kv(it.name, `−${C.yen(it.amount)}`, '', 'ng')),
+    kv('控除計', `−${C.yen(s.deductTotal || 0)}`, 'strong', 'ng'),
+    kv('差引支給額（手取）', C.yen(s.net), 'strong'),
+    )));
+  $('slip-dialog').showModal();
+}
+
+// =====================================================================
 // 設定
 // =====================================================================
 let draftCats = [];
@@ -1174,6 +1329,9 @@ function renderSettings() {
   $('s-birth').value = sv.birthDate || (sv.birthMonth ? `${sv.birthMonth}-01` : '');
   draftCats = clone(s.categories);
   renderCats();
+  const slips = (state.payslips && state.payslips.slips) || [];
+  $('s-slip-info').textContent = slips.length ? `取り込んだ明細 ${slips.length}件（${monthLabel(slips[0].payMonth)}〜${monthLabel(slips[slips.length - 1].payMonth)}）。Gmailから届いた分は、給料の画面で取り込みます。` : 'まだ明細はありません。Gmailから届いた分は、給料の画面で取り込みます。';
+  $('s-slip-forget').hidden = !savedPassword();
   $('s-files').textContent = `記録 ${state.ledger.length}件／Excel移行 ${state.legacy.months.length}か月／予定 ${(state.plans && state.plans.months.length) || 0}か月／アプリでの記録は${monthLabel(ledgerStart())}分から`;
 }
 
@@ -1297,6 +1455,9 @@ function bind() {
 
   // 設定
   $('s-save-profile').addEventListener('click', saveProfile);
+  $('s-slip-files').addEventListener('change', importPickedSlips);
+  $('s-slip-forget').addEventListener('click', () => { localStorage.removeItem(PW_KEY); renderSettings(); });
+  $('sl-close').addEventListener('click', () => $('slip-dialog').close());
   $('s-save-cats').addEventListener('click', saveCats);
   $('s-cat-add').addEventListener('click', () => {
     const name = $('s-cat-name').value.trim();

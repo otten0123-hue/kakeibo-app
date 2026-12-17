@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
   <title>家計簿</title>
 </head>
 <body>
@@ -59,6 +59,7 @@
     <main>
       <!-- 給料 -->
       <section id="view-income" class="view" hidden>
+        <section class="card import-card" id="in-import" hidden></section>
         <section class="card">
           <div class="label" id="in-year-label">年収（額面）</div>
           <div class="big" id="in-year-gross">—</div>
@@ -159,6 +160,14 @@
           <button id="s-save-cats" type="button" class="secondary full">保存</button>
         </section>
         <section class="card">
+          <h2>給与明細</h2>
+          <p class="sub" id="s-slip-info"></p>
+          <label class="row">明細PDFを選んで取り込む <input type="file" id="s-slip-files" multiple accept="application/pdf,.pdf"></label>
+          <p class="sub">過去の明細など、メールにないものを取り込めます。同じ明細は二重に入りません。</p>
+          <ul id="s-slip-log" class="plain"></ul>
+          <button id="s-slip-forget" type="button" class="secondary full" hidden>この端末に記憶した明細のパスワードを消す</button>
+        </section>
+        <section class="card">
           <h2>色の見方</h2>
           <div class="kv"><span>確定した金額・プラス</span><span class="num">黒</span></div>
           <div class="kv"><span>マイナス・赤字・見立てより多い</span><span class="num ng">赤</span></div>
@@ -257,6 +266,12 @@
     </form>
   </dialog>
 
+  <!-- 給与明細の中身 -->
+  <dialog id="slip-dialog">
+    <div class="dialog-head"><b id="sl-title"></b><button type="button" id="sl-close" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
+    <div id="sl-body"></div>
+  </dialog>
+
   <!-- 貯蓄の口座（入金済み・送金・入出金） -->
   <dialog id="acc-dialog">
     <div class="dialog-head"><b id="a-title"></b><button type="button" id="a-close" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
@@ -287,6 +302,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=9"></script>
+  <script type="module" src="js/app.js?v=10"></script>
 </body>
 </html>

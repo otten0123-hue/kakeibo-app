@@ -1,5 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=9';
+import * as C from './calc.js?v=10';
+import * as PS from './payslip.js?v=10';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -236,6 +237,30 @@ function unitTests() {
   eq('楽天証券の元本の出どころ', C.moveTotals(mv, 'rakuten').received, { aeon: 1300, ufj: 1070 });
   eq('UFJから送った先', C.moveTotals(mv, 'ufj').sent, { rakuten: 1070 });
   eq('入金済みの記録は貯金として数える', C.summarizeLedger([dep], '2026-12', svS).saving.aeon, 100000);
+
+  line('<h2>給与明細（暗号の部品・取り込み）</h2>');
+  const hx = (u) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
+  const te = new TextEncoder();
+  eq('MD5 空文字', hx(PS.md5(te.encode(''))), 'd41d8cd98f00b204e9800998ecf8427e');
+  eq('MD5 abc', hx(PS.md5(te.encode('abc'))), '900150983cd24fb0d6963f7d28e17f72');
+  eq('MD5 64バイト超', hx(PS.md5(te.encode('a'.repeat(100)))), '36a92cc94a9e0fa21f625f8bfb007adf');
+  eq('RC4 Key/Plaintext', hx(PS.rc4(te.encode('Key'), te.encode('Plaintext'))), 'bbf316e8d940af0ad3');
+  const slipS = { ledgerStartMonth: '2026-12', monthStartDay: 15 };
+  const sal = C.payslipRecord({ kind: 'salary', titleMonth: '2026-11', workMonth: '2026-11', payMonth: '2026-12', gross: 500000, net: 400000, deductTotal: 100000, pay: [], deduct: [], checks: {} });
+  eq('明細の支給日（翌月15日）', [sal.payDate, sal.key], ['2026-12-15', 'salary-2026-11-500000-400000']);
+  const pe1 = C.payslipEntries(sal, [], slipS);
+  eq('入金を記録（給与口座・手取・額面）', [pe1.upsert.length, pe1.upsert[0].account, pe1.upsert[0].amount, pe1.upsert[0].gross, pe1.upsert[0].month, pe1.upsert[0].category], [1, 'salary', 400000, 500000, '2026-12', '給与']);
+  eq('同じ明細は二重に入れない', C.payslipEntries(sal, pe1.upsert, slipS).upsert.length, 0);
+  const man = C.makeEntries({ type: 'income', amount: 399000, date: '2026-12-15', account: 'salary', category: '給与' }, slipS);
+  const pe2 = C.payslipEntries(sal, man, slipS);
+  eq('手入力の給与は明細の値に直す（同じ記録）', [pe2.upsert[0].id === man[0].id, pe2.upsert[0].amount, pe2.upsert[0].payslipKey], [true, 400000, sal.key]);
+  eq('Excelの期間は入金を記録しない', C.payslipEntries({ ...sal, payMonth: '2026-10' }, [], slipS).upsert.length, 0);
+  const apM = [{ month: '2025-06', kind: 'legacy', gross: 1500, net: 1200 }, { month: '2025-07', kind: 'legacy', gross: 1000, net: 800 }, { month: '2025-08', kind: 'legacy', gross: 9000, net: 7000 }];
+  const slp = (payMonth, kind, gross, net) => ({ payMonth, kind, gross, net });
+  C.applyPayslips(apM, { slips: [slp('2025-06', 'salary', 500, 400), slp('2025-06', 'bonus', 1000, 800), slp('2025-07', 'salary', 1010, 810), slp('2025-08', 'salary', 4000, 3000)] }, '2026-12');
+  eq('明細どおりに給料と賞与を分ける', [apM[0].pay.salary, apM[0].pay.bonus, apM[0].pay.bonusNet], [500, 1000, 800]);
+  eq('明細がそろった月は額面・手取も明細の値（Excelの打ち間違いを直す）', [apM[1].gross, apM[1].net, apM[1].slipFix.gross], [1010, 810, 1000]);
+  eq('賞与の明細がない月は残りを賞与として、合計はExcelのまま', [apM[2].gross, apM[2].pay.bonus, apM[2].pay.bonusNet], [9000, 5000, 4000]);
 }
 
 // ---------- 照合 ----------

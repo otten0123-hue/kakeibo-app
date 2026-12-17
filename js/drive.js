@@ -162,3 +162,32 @@ export async function writeJson(parentId, name, obj, existingId) {
   });
   return (await res.json()).id;
 }
+
+// ファイルの中身をバイト列で読む（明細PDFなど）
+export async function readBytes(fileId) {
+  return new Uint8Array(await (await api(`${DRIVE}/files/${encodeURIComponent(fileId)}?alt=media`)).arrayBuffer());
+}
+
+// バイト列のファイルを作る（同名があれば上書き）。戻り値はファイルID
+export async function writeBytes(parentId, name, bytes, mimeType = 'application/pdf') {
+  const existing = await findChild(parentId, name);
+  if (existing) {
+    await api(`${UPLOAD}/files/${encodeURIComponent(existing.id)}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': mimeType }, body: bytes });
+    return existing.id;
+  }
+  const boundary = 'kakeibo' + randomHex();
+  const enc = new TextEncoder();
+  const head = enc.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parentId], mimeType })}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`);
+  const tail = enc.encode(`\r\n--${boundary}--`);
+  const body = new Uint8Array(head.length + bytes.length + tail.length);
+  body.set(head);
+  body.set(bytes, head.length);
+  body.set(tail, head.length + bytes.length);
+  const res = await api(`${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+  return (await res.json()).id;
+}
+
+// ゴミ箱へ（完全には消さない。ドライブのゴミ箱から戻せる）
+export async function trash(fileId) {
+  await api(`${DRIVE}/files/${encodeURIComponent(fileId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ trashed: true }) });
+}
