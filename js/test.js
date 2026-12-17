@@ -1,5 +1,5 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=6';
+import * as C from './calc.js?v=7';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -129,6 +129,64 @@ function unitTests() {
   eq('生年月なし: 何年後', C.projectionTable({ start: 0, paces: [{ monthly: 1 }], returnPct: 0, birthMonth: null, month: '2026-12' })[0].label, '1年後');
   const series = Array.from({ length: 15 }, (_, i) => ({ month: C.addMonths('2025-01', i), kind: 'legacy', total: 10000 * i }));
   eq('実績ペース（直近12か月の平均増加）', C.actualPace(series), 10000);
+
+  line('<h2>給料と賞与を分ける</h2>');
+  eq('内訳 300,000+500,000、ふだん310,000 → 給料300,000・賞与500,000', C.splitPay(800000, 640000, [300000, 500000], [240000, 400000], 310000),
+    { salary: 300000, bonus: 500000, salaryNet: 240000, bonusNet: 400000, mixed: false, estimated: true });
+  eq('順番が逆でも分けられる', C.splitPay(800000, null, [500000, 300000], null, 310000).salary, 300000);
+  eq('ふだんに近い内訳が2つ（どれもきりのよい額）→ 合算', C.splitPay(900000, null, [300000, 320000, 280000], null, 300000).mixed, true);
+  eq('近い内訳が2つでも、きりのよい額が1つならそれが賞与', [C.splitPay(1020123, null, [500123, 520000], null, 510000).salary, C.splitPay(1020123, null, [500123, 520000], null, 510000).bonus], [500123, 520000]);
+  eq('内訳なしで ふだんの1.5倍超 → 合算', C.splitPay(900000, null, null, null, 300000).mixed, true);
+  eq('内訳なしで ふだんどおり → 全部給料', [C.splitPay(310000, 250000, null, null, 300000).salary, C.splitPay(310000, 250000, null, null, 300000).bonus], [310000, 0]);
+  const PM = [
+    ...['2026-01', '2026-02', '2026-03', '2026-04', '2026-05'].map((m) => ({ month: m, kind: 'legacy', gross: 300000, net: 240000 })),
+    { month: '2026-06', kind: 'legacy', gross: 800000, net: 600000, grossParts: [500000, 300000] },
+    { month: '2026-07', kind: 'legacy', gross: 300000, net: 225000 },
+  ];
+  C.attachPay(PM);
+  eq('前後の月から給料を見分ける', [PM[5].pay.salary, PM[5].pay.bonus], [300000, 500000]);
+  const thr = C.takeHomeRates(PM);
+  eq('賞与の月は手取率の比較から外す', [thr[5].bonus, thr[5].alert], [true, false]);
+  eq('給料だけの月どうしで比べる（80%→75%は−5ポイント）', [Math.round(thr[6].diff * 1000) / 10, thr[6].alert], [-5, true]);
+  const im = C.incomeMonths(PM, '2026');
+  eq('1〜12月を必ず並べる（8〜12月は未記録）', [im.length, im[7].status, im[11].status, im[5].bonus], [12, 'none', 'none', 500000]);
+  const prevY = ['2025-01', '2025-02', '2025-12'].map((m) => ({ month: m, kind: 'legacy', gross: 100000, net: 80000 }));
+  const ytd = C.incomeYearToDate([...prevY, ...PM], '2026');
+  eq('前年同期は同じ月まで（12月を除く）', [ytd.upto, ytd.gross, ytd.prevGross, ytd.missing.length], ['2026-07', 2600000, 200000, 5]);
+
+  line('<h2>隔月の支払い</h2>');
+  const wm = Array.from({ length: 24 }, (_, i) => {
+    const month = C.addMonths('2024-01', i);
+    return { month, kind: 'legacy', hasLiving: true, byCat: { '水道': Number(month.slice(5)) % 2 ? 7000 : 0, 'ガス・電気': 15000 } };
+  });
+  eq('水道は奇数月', C.billingCycle(wm, 'water', '2026-01'), 'odd');
+  eq('ガス・電気は毎月（隔月ではない）', C.billingCycle(wm, 'gasElec', '2026-01'), null);
+  eq('奇数月かどうか', [C.isCycleMonth('odd', '2026-11'), C.isCycleMonth('odd', '2026-12'), C.isCycleMonth(null, '2026-12')], [true, false, true]);
+
+  line('<h2>月々の積立と年間目標</h2>');
+  const ms = { savings: { monthly: [{ from: '2026-01', amount: 110000 }, { from: '2026-07', amount: 120000 }] } };
+  eq('7月から12万に引き上げ', [C.monthlySaving(ms, '2026-06'), C.monthlySaving(ms, '2026-07')], [110000, 120000]);
+  eq('年間目標 = 11万×6 + 12万×6', C.yearTarget(ms, '2026'), 1380000);
+  eq('3月分までの目標', C.targetToDate(ms, '2026-03'), 330000);
+  eq('未設定なら予定の額', C.monthlySaving({ savings: {} }, '2026-03', 110000), 110000);
+
+  line('<h2>貯蓄の動きの種類</h2>');
+  const sl = C.savingLines({
+    saving: { aeon: 110000, ufj: 0 },
+    items: [
+      { account: 'ufj', amount: 896, memo: '利息' },
+      { account: 'aeon', amount: 200000, memo: '賞与' },
+      { account: 'aeon', amount: -1000000, memo: '楽天証券へ' },
+      { account: 'rakuten', amount: 1000000, memo: '入金' },
+      { account: 'aeon', amount: -33000, memo: '自動車保険' },
+    ],
+  });
+  eq('積立・利息・臨時の入金・口座間の移動・取り崩し', sl.map((l) => l.kind).join(','), 'deposit,interest,in,internal,internal,out');
+  const sy = C.savingsYear([{ month: '2026-03', kind: 'legacy', saving: { aeon: 110000 }, items: [{ account: 'ufj', amount: 500, memo: '利息' }, { account: 'aeon', amount: -10000, memo: '' }] },
+    { month: '2026-04', kind: 'planned', saving: { aeon: 110000 }, items: [] }], '2026', '2026-12');
+  eq('年の内訳（予定の月は数えない）', [sy.deposit, sy.interest, sy.out, sy.increase], [110000, 500, -10000, 100500]);
+  const ns = C.normalizeSettings({ categories: [{ name: '給与', group: 'income' }] });
+  eq('利息・返金・返済のカテゴリを足す', ns.categories.map((c) => c.name).join(','), '給与,利息,返金・返済');
 }
 
 // ---------- 照合 ----------

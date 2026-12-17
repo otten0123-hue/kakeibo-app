@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#f4f4f2">
+  <meta name="theme-color" content="#25332d">
   <!-- iPhone のホーム画面追加で全画面表示にする -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <title>家計簿</title>
 </head>
 <body>
@@ -57,6 +57,39 @@
     <div id="banner" class="banner" hidden></div>
 
     <main>
+      <!-- 給料 -->
+      <section id="view-income" class="view" hidden>
+        <section class="card">
+          <div class="label" id="in-year-label">年収（額面）</div>
+          <div class="big" id="in-year-gross">—</div>
+          <div id="in-year-sub" class="kvs"></div>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <h2>年収の推移</h2>
+            <div class="seg mini" id="in-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div>
+          </div>
+          <div id="in-table" class="tbl yr"></div>
+          <div id="in-chart-wrap" hidden>
+            <div class="legend"><span><i class="sw salary"></i>給料</span><span><i class="sw bonus"></i>賞与</span></div>
+            <div id="in-chart" class="ybars"></div>
+          </div>
+          <p class="sub" id="in-year-note"></p>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <h2>月別</h2>
+            <div class="yearnav">
+              <button type="button" class="icon" id="in-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
+              <b id="in-year"></b>
+              <button type="button" class="icon" id="in-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
+            </div>
+          </div>
+          <div id="in-months" class="tbl c5"></div>
+          <p class="sub">手取率の赤: 給料だけの月で、直近12か月の平均から3ポイント以上ずれた月（賞与のある月は比べない）。賞与はExcelの内訳の式から推定。給与明細の取り込み後に正確な値へ置き換え。</p>
+        </section>
+      </section>
+
       <!-- 生活費 -->
       <section id="view-living" class="view">
         <div class="monthnav">
@@ -67,9 +100,10 @@
         <button id="home-inbox" type="button" class="inbox-badge" hidden></button>
         <section class="card" id="lv-budget-card">
           <div class="label" id="lv-budget-label">今月あと使えるお金</div>
-          <div class="big num-l" id="home-budget">—</div>
+          <div class="big" id="home-budget">—</div>
           <div class="meter" id="home-budget-meter-wrap" role="img"><div id="home-budget-meter"></div></div>
           <div class="sub" id="home-budget-sub"></div>
+          <div class="kvs" id="lv-saving"></div>
         </section>
         <section class="card">
           <h2>想定と結果</h2>
@@ -87,45 +121,13 @@
         </section>
       </section>
 
-      <!-- 給料 -->
-      <section id="view-income" class="view" hidden>
-        <section class="card">
-          <div class="label" id="in-year-label">年収（額面）</div>
-          <div class="big num-l" id="in-year-gross">—</div>
-          <div id="in-year-sub"></div>
-        </section>
-        <section class="card">
-          <div class="card-head">
-            <h2>年収の推移</h2>
-            <div class="seg mini" id="in-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div>
-          </div>
-          <div id="in-table" class="tbl yr"></div>
-          <div id="in-chart-wrap" hidden>
-            <div class="legend"><span><i class="sw gross"></i>額面</span><span><i class="sw net"></i>手取</span></div>
-            <div id="in-chart" class="ybars"></div>
-          </div>
-        </section>
-        <section class="card">
-          <div class="card-head">
-            <h2>月別の手取率</h2>
-            <div class="yearnav">
-              <button type="button" class="icon" id="in-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
-              <b id="in-year"></b>
-              <button type="button" class="icon" id="in-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
-            </div>
-          </div>
-          <div id="in-months" class="tbl c5"></div>
-          <p class="sub">平均差: 直近12か月の手取率の平均との差（ポイント）。±3以上は赤。税・社会保険の内訳は給与明細の取り込み後に追加。</p>
-        </section>
-      </section>
-
       <!-- 貯蓄 -->
       <section id="view-saving" class="view" hidden>
         <section class="card">
           <div class="label">貯蓄の合計（イオン＋UFJ＋楽天証券 元本）</div>
-          <div class="big num-l" id="home-total">—</div>
+          <div class="big" id="home-total">—</div>
           <div class="sub" id="home-total-diff"></div>
-          <div class="accounts" id="home-accounts"></div>
+          <div class="kvs" id="home-accounts"></div>
         </section>
         <section class="card">
           <h2 id="sv-goal-title">今年の目標</h2>
@@ -160,17 +162,23 @@
       <!-- 設定 -->
       <section id="view-settings" class="view" hidden>
         <section class="card">
-          <h2>暫定予算</h2>
-          <label class="row">合計 <input id="s-budget-total" type="number" inputmode="numeric" min="0" step="1000"></label>
-          <label class="row">猫 <input id="s-budget-cat" type="number" inputmode="numeric" min="0" step="500"></label>
-          <label class="row">食費 <input id="s-budget-food" type="number" inputmode="numeric" min="0" step="1000"></label>
-          <p class="sub">タバコ＝1箱の値段×1日の箱数×その月の日数。小遣い＝合計−タバコ−猫−食費。</p>
+          <h2>暫定予算（毎月使えるお金）</h2>
+          <div class="tbl form">
+            <label class="tr"><span>合計</span><input id="s-budget-total" type="number" inputmode="numeric" min="0" step="1000"></label>
+            <label class="tr"><span>食費</span><input id="s-budget-food" type="number" inputmode="numeric" min="0" step="1000"></label>
+            <label class="tr"><span>猫</span><input id="s-budget-cat" type="number" inputmode="numeric" min="0" step="500"></label>
+            <div class="tr"><span>タバコ<div class="sub">自動: 1箱の値段×1日の箱数×日数</div></span><span class="num" id="s-auto-tobacco">—</span></div>
+            <div class="tr"><span>小遣い<div class="sub">自動: 合計の残り</div></span><span class="num" id="s-auto-pocket">—</span></div>
+          </div>
+          <p class="sub" id="s-budget-month"></p>
         </section>
         <section class="card">
           <h2>タバコ（<span id="s-tobacco-name"></span>）</h2>
-          <label class="row">1日の箱数 <input id="s-packs" type="number" inputmode="decimal" min="0" step="0.5"></label>
-          <div class="sub">1箱の値段（変えると過去の月も再計算）</div>
-          <ul id="s-prices" class="plain"></ul>
+          <div class="tbl form">
+            <label class="tr"><span>1日の箱数</span><input id="s-packs" type="number" inputmode="decimal" min="0" step="0.5"></label>
+          </div>
+          <div class="sub list-head">1箱の値段（値上げしたら、その月から追加）</div>
+          <ul id="s-prices" class="plain list"></ul>
           <div class="row-inline">
             <input id="s-price-from" type="month" aria-label="開始月">
             <input id="s-price" type="number" inputmode="numeric" min="1" placeholder="1箱の値段" aria-label="1箱の値段">
@@ -179,10 +187,16 @@
         </section>
         <section class="card">
           <h2>貯蓄</h2>
-          <label class="row">年間目標 <input id="s-target" type="number" inputmode="numeric" min="0" step="10000"></label>
-          <label class="row">生年月 <input id="s-birth" type="month"></label>
-          <label class="row">利回り（年%） <input id="s-return" type="number" inputmode="decimal" min="0" max="20" step="0.5"></label>
-          <p class="sub">生年月を入れると将来の見込みを年齢で表示。</p>
+          <div class="sub list-head">月々の積立（給与口座から貯蓄へ）。額を変えるときは、その月から追加</div>
+          <ul id="s-monthly" class="plain list"></ul>
+          <div class="row-inline">
+            <input id="s-monthly-from" type="month" aria-label="開始月">
+            <input id="s-monthly-amount" type="number" inputmode="numeric" min="0" step="10000" placeholder="月々の額" aria-label="月々の額">
+            <button id="s-monthly-add" type="button" class="secondary small-btn">追加</button>
+          </div>
+          <div class="tbl form">
+            <label class="tr"><span>生年月<div class="sub">入れると、将来の見込みを年齢で表示</div></span><input id="s-birth" type="month"></label>
+          </div>
         </section>
         <button id="s-save" type="button">設定を保存</button>
         <p id="s-msg" class="sub"></p>
@@ -200,10 +214,10 @@
     <button id="fab" type="button" class="fab" aria-label="記録する"><span data-icon="plus"></span></button>
 
     <nav class="tabs">
-      <button type="button" data-view="living" class="active">生活費</button>
-      <button type="button" data-view="income">給料</button>
-      <button type="button" data-view="saving">貯蓄</button>
-      <button type="button" data-view="settings">設定</button>
+      <button type="button" data-view="income"><span data-icon="wallet"></span>給料</button>
+      <button type="button" data-view="living" class="active"><span data-icon="home"></span>生活費</button>
+      <button type="button" data-view="saving"><span data-icon="bank"></span>貯蓄</button>
+      <button type="button" data-view="settings"><span data-icon="sliders"></span>設定</button>
     </nav>
   </div>
 
@@ -216,8 +230,9 @@
         <div id="e-cats"></div>
         <select id="e-category" hidden aria-hidden="true"></select>
       </div>
+      <p id="e-route" class="sub route"></p>
       <details id="e-more">
-        <summary>日付・支払い・メモ</summary>
+        <summary>日付・口座・メモ</summary>
         <div class="seg" id="e-type">
           <button type="button" data-type="expense" class="active">支出</button>
           <button type="button" data-type="income">収入</button>
@@ -244,6 +259,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=6"></script>
+  <script type="module" src="js/app.js?v=7"></script>
 </body>
 </html>

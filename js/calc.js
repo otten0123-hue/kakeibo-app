@@ -106,6 +106,8 @@ export function summarizeRecord(rec, settings, kind = 'legacy') {
     kind, // legacy / planned / actual
     gross: rec.gross ?? null,
     net: rec.net ?? null,
+    grossParts: rec.grossParts || null, // Excelの「=給料+賞与」の内訳（給料と賞与を分ける手がかり）
+    netParts: rec.netParts || null,
     living,
     byCat,
     saving: { aeon: aeonDep, ufj: ufjDep },
@@ -131,6 +133,8 @@ export function summarizeLedger(entries, month, settings) {
   let net = 0;
   let gross = 0;
   let hasGross = false;
+  const pay = { salary: 0, bonus: 0, salaryNet: 0, bonusNet: 0, mixed: false, estimated: false };
+  const savingIds = savingAccountIds(settings);
   for (const e of list) {
     flow[e.account] = (flow[e.account] || 0) + e.amount;
     if (e.type === 'expense') {
@@ -139,15 +143,19 @@ export function summarizeLedger(entries, month, settings) {
       if (groups[e.category] === 'living') living += spent;
     } else if (e.type === 'income') {
       if (e.category === '給与' || e.category === '賞与') {
+        const b = e.category === '賞与';
         net += e.amount;
-        if (e.gross != null) { gross += e.gross; hasGross = true; }
+        pay[b ? 'bonusNet' : 'salaryNet'] += e.amount;
+        if (e.gross != null) { gross += e.gross; hasGross = true; pay[b ? 'bonus' : 'salary'] += e.gross; }
       }
     } else if (e.type === 'transfer' && e.amount > 0 && (e.account === 'aeon' || e.account === 'ufj')) {
       const pair = list.find((x) => x.transferId === e.transferId && x !== e);
       if (pair && pair.account === 'salary') saving[e.account] += e.amount;
     }
-    if (['aeon', 'ufj', 'rakuten'].includes(e.account) && !(e.type === 'transfer' && isSalaryTransfer(list, e))) {
-      items.push({ account: e.account, amount: e.amount, memo: e.memo || e.category || '' });
+    if (savingIds.includes(e.account) && !(e.type === 'transfer' && isSalaryTransfer(list, e))) {
+      const pair = e.type === 'transfer' ? list.find((x) => x.transferId === e.transferId && x !== e) : null;
+      const kind = pair && savingIds.includes(pair.account) ? 'internal' : e.category === '利息' ? 'interest' : null;
+      items.push({ account: e.account, amount: e.amount, memo: e.memo || e.category || '', kind });
     }
   }
   return {
@@ -155,6 +163,7 @@ export function summarizeLedger(entries, month, settings) {
     kind: 'actual',
     gross: hasGross ? gross : null,
     net: list.some((e) => e.type === 'income' && (e.category === '給与' || e.category === '賞与')) ? net : null,
+    pay: hasGross ? pay : null,
     living,
     byCat,
     saving,
@@ -192,6 +201,7 @@ export function buildMonthly({ legacy, plans, ledger, settings }) {
     if (m >= start) map.set(m, summarizeLedger(ledger, m, settings));
   }
   const months = [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
+  attachPay(months);
   // 残高（累計）を付ける。予定の月は見込み
   const bal = { aeon: 0, ufj: 0, rakuten: 0 };
   for (const s of months) {
@@ -434,17 +444,84 @@ export function livingOutlook({ months, plans, settings }, from, n = 12) {
   return rows;
 }
 
+// ---------- 隔月の支払い（水道など） ----------
+// 直近24か月の実績で、支払いが奇数月だけ（または偶数月だけ）なら隔月とみなす
+export function billingCycle(months, key, before) {
+  const done = months.filter((s) => s.kind !== 'planned' && s.hasLiving && s.month < before).slice(-24);
+  const par = (s) => Number(s.month.slice(5)) % 2;
+  const paid = done.filter((s) => livingItems(s)[key] > 0);
+  if (paid.length < 4) return null;
+  const p0 = par(paid[0]);
+  if (!paid.every((s) => par(s) === p0)) return null;
+  if (done.filter((s) => par(s) !== p0).length < 4) return null;
+  return p0 === 1 ? 'odd' : 'even';
+}
+
+export function isCycleMonth(cycle, month) {
+  if (!cycle) return true;
+  return Number(month.slice(5)) % 2 === (cycle === 'odd' ? 1 : 0);
+}
+
 // ---------- 給料 ----------
-// 年ごとの額面・手取・手取率。実績だけの合計と、予定を含めた見込みを分けて持つ
+// 給料と賞与を分ける。アプリの記録は「給与」「賞与」のカテゴリで分かれている。
+// Excelの月は額面が合算なので、内訳の式（=給料+賞与）のうち、前後6か月のふだんの給料に近いものを給料とみなす。
+// 判別できない月は mixed（合算）にする。給与明細を取り込んだら、その値で置き換える。
+const PAY_TOL = 0.2;
+
+function median(list) {
+  if (!list.length) return null;
+  const a = [...list].sort((x, y) => x - y);
+  const n = a.length;
+  return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
+}
+
+export function splitPay(gross, net, parts, netParts, ref) {
+  const plain = { salary: gross, bonus: 0, salaryNet: net ?? null, bonusNet: net == null ? null : 0, mixed: false, estimated: true };
+  const mixed = { salary: null, bonus: null, salaryNet: null, bonusNet: null, mixed: true, estimated: true };
+  const multi = parts && parts.length > 1;
+  if (!ref) return multi ? mixed : plain;
+  if (!multi) return gross > ref * 1.5 ? mixed : plain; // 内訳がなくても、ふだんの1.5倍を超えれば賞与を含む
+  const d = parts.map((p) => Math.abs(p - ref) / ref);
+  const i = d.indexOf(Math.min(...d));
+  if (d[i] > PAY_TOL || d.some((x, j) => j !== i && x <= PAY_TOL)) {
+    // 大きさで見分けられないとき: 賞与はきりのよい額（100円単位）、給料は端数ありの額で入っている。
+    // きりのよい額がちょうど1つなら、それを賞与、残りを給料とする
+    const round = parts.map((p, j) => (p % 100 === 0 ? j : -1)).filter((j) => j >= 0);
+    if (round.length !== 1) return mixed;
+    const bonus = parts[round[0]];
+    return { salary: gross - bonus, bonus, salaryNet: null, bonusNet: null, mixed: false, estimated: true };
+  }
+  const np = netParts && netParts.length === parts.length ? netParts : null;
+  return {
+    salary: parts[i], bonus: gross - parts[i],
+    salaryNet: np ? np[i] : null, bonusNet: np && net != null ? net - np[i] : null,
+    mixed: false, estimated: true,
+  };
+}
+
+export function attachPay(months) {
+  const plain = months.filter((s) => s.gross > 0 && !(s.grossParts && s.grossParts.length > 1) && !(s.pay && s.pay.bonus));
+  for (const s of months) {
+    if (s.pay || !s.gross) continue;
+    const ref = median(plain.filter((x) => x !== s && Math.abs(monthsBetween(x.month, s.month)) <= 6).map((x) => x.gross));
+    s.pay = splitPay(s.gross, s.net, s.grossParts, s.netParts, ref);
+  }
+}
+
+const hasBonus = (s) => !!(s.pay && (s.pay.mixed || s.pay.bonus > 0));
+
+// 年ごとの額面・うち賞与・手取・手取率
 export function incomeByYear(months) {
   const map = new Map();
   for (const s of months) {
     const y = s.month.slice(0, 4);
-    if (!map.has(y)) map.set(y, { year: y, gross: 0, net: 0, grossActual: 0, netActual: 0, hasNet: false, plannedMonths: 0, months: [] });
+    if (!map.has(y)) map.set(y, { year: y, gross: 0, net: 0, bonus: 0, mixedMonths: 0, grossActual: 0, netActual: 0, hasNet: false, plannedMonths: 0, months: [] });
     const t = map.get(y);
     t.months.push(s);
     t.gross += s.gross || 0;
     t.net += s.net || 0;
+    if (s.pay && s.pay.mixed) t.mixedMonths++;
+    else if (s.pay) t.bonus += s.pay.bonus || 0;
     if (s.net != null) t.hasNet = true;
     if (s.kind === 'planned') t.plannedMonths++;
     else { t.grossActual += s.gross || 0; t.netActual += s.net || 0; }
@@ -454,53 +531,159 @@ export function incomeByYear(months) {
   for (const t of list) {
     t.rate = t.hasNet && t.gross ? t.net / t.gross : null;
     t.grossDiff = prev && prev.gross ? t.gross - prev.gross : null;
+    t.lastMonth = t.months.filter((s) => s.kind !== 'planned' && s.gross).map((s) => s.month).pop() || null;
     prev = t;
   }
   return list.filter((t) => t.gross || t.net);
 }
 
-// 月ごとの手取率と、直近12か月（額面・手取がそろう実績月）の平均との差。3ポイント以上ずれたら印
+// 今年の、記録済みの月までの合計と、前年の同じ月までの合計（12月分が未記録でも比べられるように）
+export function incomeYearToDate(months, year) {
+  const act = months.filter((s) => s.month.startsWith(year) && s.kind !== 'planned' && s.gross);
+  const upto = act.length ? act[act.length - 1].month : null;
+  const sumOf = (list, k) => list.reduce((a, s) => a + (s[k] || 0), 0);
+  const prevYear = String(Number(year) - 1);
+  const prevList = upto ? months.filter((s) => s.month.startsWith(prevYear) && s.kind !== 'planned' && s.month.slice(5) <= upto.slice(5)) : [];
+  const missing = [];
+  for (let m = 1; m <= 12; m++) {
+    const mm = ym(Number(year), m);
+    if (!act.some((s) => s.month === mm)) missing.push(mm);
+  }
+  return {
+    upto,
+    gross: sumOf(act, 'gross'),
+    net: sumOf(act, 'net'),
+    hasNet: act.some((s) => s.net != null),
+    bonus: act.reduce((a, s) => a + ((s.pay && !s.pay.mixed && s.pay.bonus) || 0), 0),
+    prevGross: prevList.length ? sumOf(prevList, 'gross') : null,
+    missing,
+  };
+}
+
+// 月ごとの手取率。賞与のある月は比べる対象から外し、給料だけの月どうしで「直近12か月の平均」との差を見る（±3ポイントで印）
 export function takeHomeRates(months) {
   const rows = [];
   const past = [];
   for (const s of [...months].sort((a, b) => a.month.localeCompare(b.month))) {
     if (!s.gross || s.net == null) continue;
     const rate = s.net / s.gross;
+    const bonus = hasBonus(s);
     const base = past.slice(-12);
-    const avg = base.length >= 3 ? sum(base) / base.length : null;
+    const avg = !bonus && base.length >= 3 ? sum(base) / base.length : null;
     const diff = avg == null ? null : rate - avg;
-    rows.push({ month: s.month, kind: s.kind, gross: s.gross, net: s.net, rate, avg, diff, alert: diff != null && Math.abs(diff) >= 0.03 });
-    if (s.kind !== 'planned') past.push(rate);
+    rows.push({ month: s.month, kind: s.kind, gross: s.gross, net: s.net, rate, avg, diff, bonus, alert: diff != null && Math.abs(diff) >= 0.03 });
+    if (s.kind !== 'planned' && !bonus) past.push(rate);
+  }
+  return rows;
+}
+
+// 選んだ年の1〜12月を必ず並べる。status: actual（記録済み）/ planned（予定）/ none（未記録）
+export function incomeMonths(months, year) {
+  const rates = new Map(takeHomeRates(months).map((r) => [r.month, r]));
+  const rows = [];
+  for (let m = 1; m <= 12; m++) {
+    const month = ym(Number(year), m);
+    const s = months.find((x) => x.month === month);
+    const r = rates.get(month);
+    const status = !s || !s.gross ? 'none' : s.kind === 'planned' ? 'planned' : 'actual';
+    rows.push({
+      month, status,
+      gross: s && s.gross ? s.gross : null,
+      net: s && s.gross ? s.net ?? null : null,
+      bonus: s && s.pay ? (s.pay.mixed ? null : s.pay.bonus) : null,
+      mixed: !!(s && s.pay && s.pay.mixed),
+      rate: r ? r.rate : null, diff: r ? r.diff : null, alert: r ? r.alert : false,
+    });
   }
   return rows;
 }
 
 // ---------- 貯蓄 ----------
-// 年間目標に対する進み具合
-//   now: 実績の資産合計（currentBalances から）/ month: 今の会計月
-export function savingsProgress({ months, settings }, month, nowTotal) {
+export function savingAccountIds(settings) {
+  const ids = ((settings && settings.accounts) || []).filter((a) => a.inTotal).map((a) => a.id);
+  return ids.length ? ids : ['aeon', 'ufj', 'rakuten'];
+}
+
+// 月々の積立額（設定の「○年○月から いくら」）。未設定なら fallback（Excelの予定の定期貯金）
+export function monthlySaving(settings, month, fallback = null) {
+  const sv = (settings && settings.savings) || {};
+  const list = [...(sv.monthly || [])].sort((a, b) => a.from.localeCompare(b.from));
+  if (list.length) {
+    let amt = list[0].amount;
+    for (const p of list) if (p.from <= month) amt = p.amount;
+    return amt;
+  }
+  if (sv.annualTarget != null) return Math.round(sv.annualTarget / 12);
+  return fallback;
+}
+
+// 年間目標 = その年の月々の積立の合計
+export function yearTarget(settings, year, fallback = null) {
+  return targetToDate(settings, `${year}-12`, fallback);
+}
+
+export function targetToDate(settings, month, fallback = null) {
+  const y = Number(month.slice(0, 4));
+  let t = 0;
+  let any = false;
+  for (let m = 1; m <= Number(month.slice(5)); m++) {
+    const a = monthlySaving(settings, ym(y, m), fallback);
+    if (a != null) { t += a; any = true; }
+  }
+  return any ? t : null;
+}
+
+// 貯蓄口座の動きを種類分けする
+//   deposit: 給与口座からの積立 / interest: 利息 / in: 臨時の入金（賞与・返済・売却など）
+//   out: 取り崩し / internal: 貯蓄口座どうしの移動（合計は変わらない）
+export const SAVING_KINDS = { deposit: '積立', interest: '利息', in: '臨時の入金', out: '取り崩し', internal: '口座間の移動' };
+
+export function savingLines(s) {
+  const lines = [];
+  for (const acc of ['aeon', 'ufj']) if (s.saving && s.saving[acc]) lines.push({ account: acc, amount: s.saving[acc], memo: '給与口座から', kind: 'deposit' });
+  const items = (s.items || []).map((i) => ({ ...i }));
+  for (const it of items) if (!it.kind && /利息/.test(it.memo || '')) it.kind = 'interest';
+  // 楽天証券への入金と、同じ金額の出金（ほかの貯蓄口座）は口座間の移動
+  for (const a of items) {
+    if (a.kind || a.amount <= 0) continue;
+    const b = items.find((x) => !x.kind && x !== a && x.account !== a.account && x.amount === -a.amount);
+    if (b) { a.kind = 'internal'; b.kind = 'internal'; }
+  }
+  for (const it of items) if (!it.kind) it.kind = it.amount >= 0 ? 'in' : 'out';
+  return lines.concat(items);
+}
+
+// その年の実績月（upto まで）の種類別の合計
+export function savingsYear(months, year, upto) {
+  const out = { deposit: 0, interest: 0, in: 0, out: 0, internal: 0 };
+  for (const s of months) {
+    if (s.kind === 'planned' || !s.month.startsWith(year) || s.month > upto) continue;
+    for (const l of savingLines(s)) out[l.kind] += l.amount;
+  }
+  out.increase = out.deposit + out.interest + out.in + out.out + out.internal;
+  return out;
+}
+
+// 今年の目標に対する進み具合
+//   nowTotal: 実績の資産合計 / month: 今の会計月 / fallback: 月々の積立が未設定のときの額
+export function savingsProgress({ months, settings }, month, nowTotal, fallback = null) {
   const year = month.slice(0, 4);
-  const target = annualTarget(settings, null);
+  const target = yearTarget(settings, year, fallback);
+  const expected = targetToDate(settings, month, fallback);
   const lastPrev = months.filter((s) => s.kind !== 'planned' && s.month <= `${Number(year) - 1}-12`).pop();
   const startTotal = lastPrev ? lastPrev.total : 0;
-  const elapsed = Number(month.slice(5)); // 今年に入って何か月目か（会計月）
   const increase = nowTotal - startTotal;
-  const expected = target == null ? null : Math.round((target * elapsed) / 12);
-  // 予定の月が残っているときだけ「予定どおりの年末」を出す
   const ys = months.filter((s) => s.month.startsWith(year));
-  const yearEndPlan = ys.some((s) => s.kind === 'planned') ? ys.pop() : null;
+  const yearEndPlan = ys.some((s) => s.kind === 'planned') ? ys[ys.length - 1] : null;
   return {
-    year, target, startTotal, increase, elapsed, expected,
+    year, target, expected, startTotal, increase,
+    monthly: monthlySaving(settings, month, fallback),
     ahead: expected == null ? null : increase - expected,
     ratio: target ? increase / target : null,
+    flows: savingsYear(months, year, month),
     yearEndPlanTotal: yearEndPlan ? yearEndPlan.total : null,
     yearEndPlanIncrease: yearEndPlan ? yearEndPlan.total - startTotal : null,
   };
-}
-
-export function annualTarget(settings, fallback) {
-  const t = settings && settings.savings && settings.savings.annualTarget;
-  return t != null ? t : fallback;
 }
 
 // 直近12か月（実績）で1か月あたりいくら増えたか
@@ -519,7 +702,7 @@ export function monthsBetween(a, b) {
   return (yb * 12 + mb) - (ya * 12 + ma);
 }
 
-// 毎月 monthly 円ずつ増やし、年利 returnPct% で増えた場合の n か月後
+// 毎月 monthly 円ずつ増やした場合の n か月後（returnPct は年利%。0なら単純な足し算）
 export function projectTotal(start, monthly, returnPct, n) {
   const r = (returnPct || 0) / 100 / 12;
   let v = start;
@@ -529,14 +712,12 @@ export function projectTotal(start, monthly, returnPct, n) {
 
 // 何歳でいくらになるか（生年月が未設定なら「何年後」）
 //   paces: [{ label, monthly }]
-export function projectionTable({ start, paces, returnPct, birthMonth, month }) {
+export function projectionTable({ start, paces, returnPct = 0, birthMonth, month }) {
   const points = [];
   if (birthMonth && /^\d{4}-\d{2}$/.test(birthMonth)) {
     const ageMonths = monthsBetween(birthMonth, month);
     const age = Math.floor(ageMonths / 12);
-    const ages = [];
-    for (let a = Math.ceil((age + 1) / 5) * 5; a <= 70; a += 5) ages.push(a);
-    for (const a of ages) points.push({ label: `${a}歳`, months: a * 12 - ageMonths });
+    for (let a = Math.ceil((age + 1) / 5) * 5; a <= 70; a += 5) points.push({ label: `${a}歳`, months: a * 12 - ageMonths });
   } else {
     for (const y of [1, 3, 5, 10, 20, 30]) points.push({ label: `${y}年後`, months: y * 12 });
   }
@@ -551,4 +732,15 @@ export function yearEndTotals(months) {
   const out = new Map();
   for (const s of months) if (s.kind !== 'planned') out.set(s.month.slice(0, 4), { year: s.month.slice(0, 4), month: s.month, total: s.total });
   return [...out.values()];
+}
+
+// ---------- 設定の補い ----------
+// 古い設定にないカテゴリを足す（画面の中だけ。設定を保存したときにドライブにも入る）
+const ADD_CATEGORIES = [{ name: '利息', group: 'income' }, { name: '返金・返済', group: 'income' }];
+export function normalizeSettings(settings) {
+  const s = JSON.parse(JSON.stringify(settings || {}));
+  s.categories = s.categories || [];
+  for (const c of ADD_CATEGORIES) if (!s.categories.some((x) => x.name === c.name)) s.categories.push({ ...c });
+  s.savings = s.savings || {};
+  return s;
 }

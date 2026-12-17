@@ -1,6 +1,6 @@
 // ドライブ上のデータ（正本）の読み込みと保存。端末には保存しない（画面を開いている間だけメモリに持つ）。
-import * as D from './drive.js?v=6';
-import { ledgerYear } from './calc.js?v=6';
+import * as D from './drive.js?v=7';
+import { ledgerYear } from './calc.js?v=7';
 
 const CFG = window.KAKEIBO_CONFIG || {};
 
