@@ -151,8 +151,11 @@ export function summarizeLedger(entries, month, settings) {
     } else if (e.type === 'transfer' && e.amount > 0 && (e.account === 'aeon' || e.account === 'ufj')) {
       const pair = list.find((x) => x.transferId === e.transferId && x !== e);
       if (pair && pair.account === 'salary') saving[e.account] += e.amount;
+    } else if (e.type === 'deposit') {
+      // 月々の貯金を口座に入れた（入金済み）
+      saving[e.account] = (saving[e.account] || 0) + e.amount;
     }
-    if (savingIds.includes(e.account) && !(e.type === 'transfer' && isSalaryTransfer(list, e))) {
+    if (savingIds.includes(e.account) && e.type !== 'deposit' && !(e.type === 'transfer' && isSalaryTransfer(list, e))) {
       const pair = e.type === 'transfer' ? list.find((x) => x.transferId === e.transferId && x !== e) : null;
       const kind = pair && savingIds.includes(pair.account) ? 'internal' : e.category === '利息' ? 'interest' : null;
       items.push({ account: e.account, amount: e.amount, memo: e.memo || e.category || '', kind });
@@ -361,49 +364,70 @@ export function yen(n) {
 // =====================================================================
 
 // ---------- 生活費 ----------
-// Excelの「家計簿管理（支払）」の列と同じ項目。暫定予算はタバコ・小遣い・猫・食費の合計
+// 表の順: 必ず払うもの（住宅ローン → 水道 → ガス・電気 → クレカ TF・UF・OKB）→ その他 → やりくり（猫ご飯・食費・タバコ・小遣い）
+// budget: Excelの暫定予算（=タバコ+小遣い+猫+食費）の内訳
 export const LIVING_ITEMS = [
-  { key: 'budget', name: '暫定予算', cats: ['タバコ', '小遣い', '猫', '食費'], col: null, note: 'タバコ・小遣い・猫・食費' },
-  { key: 'hairBody', name: '髪・整体', cats: ['髪・整体'], col: 'hairBody' },
-  { key: 'water', name: '水道', cats: ['水道'], col: 'water' },
-  { key: 'gasElec', name: 'ガス・電気', cats: ['ガス・電気'], col: 'gasElec' },
-  { key: 'cardTF', name: 'クレカ（TF）', cats: ['クレカ（TF）'], col: 'cardTF' },
-  { key: 'cardUF', name: 'クレカ（UF）', cats: ['クレカ（UF）'], col: 'cardUF' },
-  { key: 'cardOKB', name: 'クレカ（OKB）', cats: ['クレカ（OKB）'], col: 'cardOKB' },
-  { key: 'mortgage', name: '住宅ローン', cats: ['住宅ローン'], col: 'mortgage' },
+  { key: 'mortgage', name: '住宅ローン', cats: ['住宅ローン'], col: 'mortgage', group: 'fixed' },
+  { key: 'water', name: '水道', cats: ['水道'], col: 'water', group: 'fixed' },
+  { key: 'gasElec', name: 'ガス・電気', cats: ['ガス・電気'], col: 'gasElec', group: 'fixed' },
+  { key: 'cardTF', name: 'クレカ（TF）', cats: ['クレカ（TF）'], col: 'cardTF', group: 'fixed' },
+  { key: 'cardUF', name: 'クレカ（UF）', cats: ['クレカ（UF）'], col: 'cardUF', group: 'fixed' },
+  { key: 'cardOKB', name: 'クレカ（OKB）', cats: ['クレカ（OKB）'], col: 'cardOKB', group: 'fixed' },
+  { key: 'hairBody', name: '髪・整体', cats: ['髪・整体'], col: 'hairBody', group: 'other', renamable: true },
+  { key: 'cat', name: '猫ご飯', cats: ['猫'], budget: '猫', group: 'budget' },
+  { key: 'food', name: '食費', cats: ['食費'], budget: '食費', group: 'budget' },
+  { key: 'tobacco', name: 'タバコ', cats: ['タバコ'], budget: 'タバコ', group: 'budget' },
+  { key: 'pocket', name: '小遣い', cats: ['小遣い'], budget: '小遣い', group: 'budget' },
 ];
+export const LIVING_GROUPS = { fixed: '必ず払うもの', other: 'その他', budget: 'やりくり' };
+
+// その月の項目（名前を変えた項目・追加した項目を反映）
+//   settings.living.items[key] = { name, cats }  … 名前の変更（cats に新しいカテゴリ名を足す）
+//   settings.living.custom = [{ key, name, cats, from, to }] … 追加した項目（to が null なら毎月）
+export function livingItemDefs(settings, month) {
+  const lv = (settings && settings.living) || {};
+  const ov = lv.items || {};
+  const base = LIVING_ITEMS.map((it) => {
+    const o = ov[it.key] || {};
+    return { ...it, name: o.name || it.name, cats: [...new Set([...it.cats, ...(o.cats || [])])] };
+  });
+  const custom = (lv.custom || [])
+    .filter((c) => c.from <= month && (!c.to || c.to >= month))
+    .map((c) => ({ key: c.key, name: c.name, cats: c.cats && c.cats.length ? c.cats : [c.name], group: 'other', custom: true, renamable: true, from: c.from, to: c.to || null }));
+  const order = ['fixed', 'other', 'budget'];
+  return order.flatMap((g) => [...base, ...custom].filter((it) => it.group === g));
+}
 
 // 月次サマリ（summarizeRecord / summarizeLedger の結果）→ 項目ごとの金額
-export function livingItems(s) {
+export function livingItems(s, defs = LIVING_ITEMS) {
   const out = {};
-  for (const it of LIVING_ITEMS) out[it.key] = sum(it.cats.map((c) => (s && s.byCat && s.byCat[c]) || 0));
+  for (const it of defs) out[it.key] = sum(it.cats.map((c) => (s && s.byCat && s.byCat[c]) || 0));
   return out;
 }
 
-// 予定（plans.json の1か月）に入っている項目だけを返す（入っていない項目は undefined）
-export function planItems(rec) {
+// Excelの予定（plans.json の1か月）の項目別。暫定予算はタバコ・小遣い・猫・食費に分ける（入っていない項目は undefined）
+export function planItems(rec, settings) {
   if (!rec) return {};
   const out = {};
-  if (rec.budget && rec.budget.total != null) out.budget = rec.budget.total;
+  if (rec.budget && rec.budget.total != null) {
+    const sp = splitBudget(rec.budget, rec.month, settings);
+    for (const it of LIVING_ITEMS) if (it.budget) out[it.key] = sp[it.budget] || 0;
+  }
   for (const it of LIVING_ITEMS) if (it.col && rec[it.col] != null) out[it.key] = rec[it.col];
   return out;
 }
 
-// 予測: 過去の同じ月の実績（直近3年）の平均。なければ直近6か月の平均。暫定予算は設定の金額
-//   history: buildMonthly の結果のうち実績（legacy / actual）で、対象月より前のもの
-export function forecastMonth(history, month, settings) {
+// 予測: 過去の同じ月の実績（直近3年）の平均。なければ直近6か月の平均
+//   やりくりの項目（猫ご飯・食費・タバコ・小遣い）は予算なので予測しない
+//   history: buildMonthly の結果のうち実績（legacy / actual）
+export function forecastMonth(history, month) {
   const done = history.filter((s) => s.kind !== 'planned' && s.hasLiving && s.month < month);
   const same = done.filter((s) => s.month.slice(5) === month.slice(5)).sort((a, b) => b.month.localeCompare(a.month)).slice(0, 3);
   const recent = [...done].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 6);
   const out = {};
   for (const it of LIVING_ITEMS) {
-    if (it.key === 'budget') {
-      const t = (settings && settings.budget && settings.budget.total) || 0;
-      out.budget = { amount: t, basis: '設定の暫定予算', samples: [] };
-      continue;
-    }
     const src = same.length ? same : recent;
-    if (!src.length) { out[it.key] = { amount: null, basis: 'データなし', samples: [] }; continue; }
+    if (it.budget || !src.length) { out[it.key] = { amount: null, basis: it.budget ? '予算' : 'データなし', samples: [] }; continue; }
     const samples = src.map((s) => ({ month: s.month, amount: livingItems(s)[it.key] }));
     out[it.key] = {
       amount: Math.round(sum(samples.map((x) => x.amount)) / samples.length),
@@ -414,30 +438,66 @@ export function forecastMonth(history, month, settings) {
   return out;
 }
 
-// 先の月の「予定」と「予測」を並べる。予測が予定より多くなりそうな項目に印を付ける
+// 「○年○月から いくら」の一覧から、その月の値（amount が null の行は「設定なし」に戻す印）
+export function valueFrom(list, month) {
+  let v = null;
+  for (const p of [...(list || [])].sort((a, b) => a.from.localeCompare(b.from))) if (p.from <= month) v = p.amount;
+  return v;
+}
+
+const SOURCE_LABEL = { month: 'この月だけの見立て', routine: '毎月の見立て', excel: 'Excelの予定', budget: '暫定予算の内訳' };
+
+// 見立て（その月の予定額）。優先: この月だけ > 毎月（開始月から）> Excelの予定 > 暫定予算の内訳 > 過去の実績からの予測
+//   隔月の項目（水道）は、払わない月は見立てなし
+export function livingPlan({ settings, plans, history }, month) {
+  const lv = (settings && settings.living) || {};
+  const once = (lv.months && lv.months[month]) || {};
+  const recs = (plans && plans.months) || [];
+  const rec = recs.find((r) => r.month === month);
+  const excel = planItems(rec, settings);
+  // Excelの予定に暫定予算がない月は、いちばん近い予定の内訳を使う
+  let budgetFb = {};
+  if (!rec || !rec.budget) {
+    const withB = recs.filter((r) => r.budget);
+    const near = withB.filter((r) => r.month <= month).pop() || withB[0];
+    if (near) budgetFb = planItems({ budget: near.budget, month }, settings);
+  }
+  const fc = forecastMonth(history, month);
+  return livingItemDefs(settings, month).map((it) => {
+    const cycle = it.custom ? null : billingCycle(history, it.key, month);
+    const off = !isCycleMonth(cycle, month);
+    const routine = valueFrom(lv.routines && lv.routines[it.key], month);
+    let amount = null;
+    let source = null;
+    if (once[it.key] != null) { amount = once[it.key]; source = 'month'; }
+    else if (off) { amount = null; source = null; }
+    else if (routine != null) { amount = routine; source = 'routine'; }
+    else if (excel[it.key] != null) { amount = excel[it.key]; source = 'excel'; }
+    else if (budgetFb[it.key] != null) { amount = budgetFb[it.key]; source = 'budget'; }
+    else if (fc[it.key] && fc[it.key].amount != null) { amount = fc[it.key].amount; source = 'forecast'; }
+    const f = fc[it.key] || { amount: null, basis: '' };
+    return { ...it, cycle, off, amount, source, basis: source === 'forecast' ? f.basis : SOURCE_LABEL[source] || '', forecast: f.amount, forecastBasis: f.basis };
+  });
+}
+
+// 先の月の見立てと、過去の実績からの予測を並べる。予測が見立てより多くなりそうな項目に印
 export function livingOutlook({ months, plans, settings }, from, n = 12) {
   const history = months.filter((s) => s.kind !== 'planned' && s.month < from);
-  const planMap = new Map(((plans && plans.months) || []).map((r) => [r.month, r]));
   const rows = [];
   for (let i = 0; i < n; i++) {
     const month = addMonths(from, i);
-    const plan = planItems(planMap.get(month));
-    const fc = forecastMonth(history, month, settings);
-    const items = LIVING_ITEMS.map((it) => {
-      const p = plan[it.key];
-      const f = fc[it.key];
-      const over = p != null && f.amount != null && f.amount - p >= Math.max(3000, p * 0.1);
-      return { ...it, plan: p ?? null, forecast: f.amount, basis: f.basis, samples: f.samples, over, noPlan: p == null };
+    const items = livingPlan({ settings, plans, history }, month).map((it) => {
+      const cmp = it.source && it.source !== 'forecast' && it.forecast != null && it.amount != null;
+      const over = cmp && it.forecast - it.amount >= Math.max(3000, it.amount * 0.1);
+      return { ...it, cmp, over };
     });
-    const planned = items.filter((x) => x.plan != null && x.forecast != null);
+    const cmp = items.filter((x) => x.cmp);
     rows.push({
       month,
       items,
-      // 予定との差は「予定が入っている項目」だけで比べる（予定がない項目を予測で埋めると差が消えてしまうため）
-      planDiff: planned.length ? sum(planned.map((x) => x.forecast - x.plan)) : null,
-      plannedCount: planned.length,
-      planTotal: sum(items.map((x) => x.plan ?? x.forecast ?? 0)),
-      forecastTotal: sum(items.map((x) => x.forecast ?? 0)),
+      planTotal: sum(items.map((x) => x.amount || 0)),
+      // 見立てとの差は、見立て（予定）が入っている項目だけで比べる
+      planDiff: cmp.length ? sum(cmp.map((x) => x.forecast - x.amount)) : null,
       overCount: items.filter((x) => x.over).length,
     });
   }
@@ -578,6 +638,7 @@ export function takeHomeRates(months) {
 }
 
 // 選んだ年の1〜12月を必ず並べる。status: actual（記録済み）/ planned（予定）/ none（未記録）
+//   給料と賞与は別の値で持つ（salary / bonus と、分かれば salaryNet / bonusNet）
 export function incomeMonths(months, year) {
   const rates = new Map(takeHomeRates(months).map((r) => [r.month, r]));
   const rows = [];
@@ -586,12 +647,16 @@ export function incomeMonths(months, year) {
     const s = months.find((x) => x.month === month);
     const r = rates.get(month);
     const status = !s || !s.gross ? 'none' : s.kind === 'planned' ? 'planned' : 'actual';
+    const p = (s && s.pay) || null;
     rows.push({
       month, status,
       gross: s && s.gross ? s.gross : null,
       net: s && s.gross ? s.net ?? null : null,
-      bonus: s && s.pay ? (s.pay.mixed ? null : s.pay.bonus) : null,
-      mixed: !!(s && s.pay && s.pay.mixed),
+      salary: p ? (p.mixed ? null : p.salary) : s && s.gross ? s.gross : null,
+      bonus: p ? (p.mixed ? null : p.bonus) : null,
+      salaryNet: p && !p.mixed ? (p.bonus ? p.salaryNet : s.net ?? null) : null,
+      bonusNet: p && !p.mixed && p.bonus ? p.bonusNet : null,
+      mixed: !!(p && p.mixed),
       rate: r ? r.rate : null, diff: r ? r.diff : null, alert: r ? r.alert : false,
     });
   }
@@ -604,20 +669,44 @@ export function savingAccountIds(settings) {
   return ids.length ? ids : ['aeon', 'ufj', 'rakuten'];
 }
 
-// 月々の積立額（設定の「○年○月から いくら」）。未設定なら fallback（Excelの予定の定期貯金）
-export function monthlySaving(settings, month, fallback = null) {
+// 毎月の貯金（給料から別の財布に分けておき、ある程度たまったら口座へ入れる）
+export const ROUTINE_ACCOUNTS = [{ account: 'aeon', name: '定期貯金' }, { account: 'ufj', name: '積立' }];
+
+// 口座ごとの月々の額。優先: この月だけ > 設定（開始月から）> fallback（Excelの予定）
+//   fallback: 数値（イオン銀行の額）または (account, month) => 額
+export function routineAmount(settings, account, month, fallback = null) {
   const sv = (settings && settings.savings) || {};
-  const list = [...(sv.monthly || [])].sort((a, b) => a.from.localeCompare(b.from));
-  if (list.length) {
-    let amt = list[0].amount;
-    for (const p of list) if (p.from <= month) amt = p.amount;
-    return amt;
+  const once = sv.months && sv.months[month];
+  if (once && once[account] != null) return once[account];
+  const list = sv.routines && sv.routines[account];
+  if (list && list.length) {
+    const sorted = [...list].sort((a, b) => a.from.localeCompare(b.from));
+    return month < sorted[0].from ? sorted[0].amount : valueFrom(sorted, month);
   }
-  if (sv.annualTarget != null) return Math.round(sv.annualTarget / 12);
-  return fallback;
+  if (account === 'aeon') {
+    // 以前の設定（monthly・annualTarget）はイオン銀行の額として読む
+    if (sv.monthly && sv.monthly.length) {
+      const sorted = [...sv.monthly].sort((a, b) => a.from.localeCompare(b.from));
+      return month < sorted[0].from ? sorted[0].amount : valueFrom(sorted, month);
+    }
+    if (sv.annualTarget != null) return Math.round(sv.annualTarget / 12);
+  }
+  if (typeof fallback === 'function') return fallback(account, month);
+  return account === 'aeon' ? fallback : null;
 }
 
-// 年間目標 = その年の月々の積立の合計
+// 月々の貯金の合計（全口座）
+export function monthlySaving(settings, month, fallback = null) {
+  let t = 0;
+  let any = false;
+  for (const r of ROUTINE_ACCOUNTS) {
+    const a = routineAmount(settings, r.account, month, fallback);
+    if (a != null) { t += a; any = true; }
+  }
+  return any ? t : null;
+}
+
+// 年間目標 = その年の月々の貯金の合計
 export function yearTarget(settings, year, fallback = null) {
   return targetToDate(settings, `${year}-12`, fallback);
 }
@@ -631,6 +720,61 @@ export function targetToDate(settings, month, fallback = null) {
     if (a != null) { t += a; any = true; }
   }
   return any ? t : null;
+}
+
+// 入金待ち: 給料から分けた月々の貯金のうち、まだ口座に入れていないもの
+//   アプリで記録している月（ledgerStartMonth〜今月）の月々の額と、Excel時代で「未入金」にした月（settings.savings.pendingLegacy）
+//   「入金済み」にすると ledger に type:'deposit'（forMonth＝何月分か）が入り、ここから消える
+export function pendingDeposits({ settings, ledger, legacy }, month, fallback = null) {
+  const start = (settings && settings.ledgerStartMonth) || month;
+  const sv = (settings && settings.savings) || {};
+  const done = new Set((ledger || []).filter((e) => e.type === 'deposit' && (e.status || 'actual') === 'actual').map((e) => `${e.account}|${e.forMonth}`));
+  const out = [];
+  for (const p of sv.pendingLegacy || []) {
+    const rec = ((legacy && legacy.months) || []).find((r) => r.month === p.month);
+    const amount = rec && rec[p.account] && rec[p.account].deposit;
+    const r = ROUTINE_ACCOUNTS.find((x) => x.account === p.account);
+    if (amount > 0 && !done.has(`${p.account}|${p.month}`)) out.push({ month: p.month, account: p.account, amount, name: r ? r.name : '', legacy: true });
+  }
+  for (let m = start; m <= month; m = addMonths(m, 1)) {
+    for (const r of ROUTINE_ACCOUNTS) {
+      const a = routineAmount(settings, r.account, m, fallback);
+      if (a > 0 && !done.has(`${r.account}|${m}`)) out.push({ month: m, account: r.account, amount: a, name: r.name, legacy: false });
+    }
+  }
+  return out.sort((a, b) => a.month.localeCompare(b.month));
+}
+
+// 口座ごとの「実際の残高」（入金済みだけ）と「入金した体の残高」（入金待ちを含む）
+export function savingBalances(ctx, month, fallback = null) {
+  const { balance } = currentBalances(ctx);
+  const list = pendingDeposits(ctx, month, fallback);
+  const ids = savingAccountIds(ctx.settings);
+  const actual = {};
+  const pending = {};
+  const book = {};
+  for (const id of ids) { actual[id] = balance[id] || 0; pending[id] = 0; }
+  for (const p of list) {
+    if (!(p.account in pending)) continue;
+    pending[p.account] += p.amount;
+    if (p.legacy) actual[p.account] -= p.amount; // Excelでは入金した扱いになっているので、実際の残高から除く
+  }
+  for (const id of ids) book[id] = actual[id] + pending[id];
+  return {
+    ids, actual, pending, book, list,
+    actualTotal: sum(ids.map((k) => actual[k])),
+    pendingTotal: sum(ids.map((k) => pending[k])),
+    bookTotal: sum(ids.map((k) => book[k])),
+  };
+}
+
+// 「入金済み」の記録（ledger に入れる1件）
+export function makeDeposit({ account, forMonth, amount, date, settings }, now = new Date()) {
+  return {
+    id: newId(), date, month: accountingMonth(date, (settings && settings.monthStartDay) || 15),
+    account, amount: Math.round(amount), category: '貯金の入金', type: 'deposit', forMonth, transferId: null,
+    memo: `${Number(forMonth.slice(5))}月分（${forMonth.slice(0, 4)}年）`, status: 'actual', source: 'manual', createdAt: isoLocal(now),
+  };
 }
 
 // 貯蓄口座の動きを種類分けする
@@ -710,17 +854,18 @@ export function projectTotal(start, monthly, returnPct, n) {
   return Math.round(v);
 }
 
-// 何歳でいくらになるか（生年月が未設定なら「何年後」）
+// 何年後にいくらになるか。生年月があれば、そのときの年齢も付ける（月単位で数える）
 //   paces: [{ label, monthly }]
+export function ageAt(birthMonth, month) {
+  if (!birthMonth || !/^\d{4}-\d{2}/.test(birthMonth)) return null;
+  return Math.floor(monthsBetween(birthMonth.slice(0, 7), month) / 12);
+}
+
 export function projectionTable({ start, paces, returnPct = 0, birthMonth, month }) {
-  const points = [];
-  if (birthMonth && /^\d{4}-\d{2}$/.test(birthMonth)) {
-    const ageMonths = monthsBetween(birthMonth, month);
-    const age = Math.floor(ageMonths / 12);
-    for (let a = Math.ceil((age + 1) / 5) * 5; a <= 70; a += 5) points.push({ label: `${a}歳`, months: a * 12 - ageMonths });
-  } else {
-    for (const y of [1, 3, 5, 10, 20, 30]) points.push({ label: `${y}年後`, months: y * 12 });
-  }
+  const points = [1, 3, 5, 10, 20, 30].map((y) => {
+    const age = ageAt(birthMonth, addMonths(month, y * 12));
+    return { label: `${y}年後`, age, months: y * 12 };
+  });
   return points.map((p) => ({
     ...p,
     values: paces.map((pc) => (pc.monthly == null ? null : projectTotal(start, pc.monthly, returnPct, p.months))),
@@ -742,5 +887,12 @@ export function normalizeSettings(settings) {
   s.categories = s.categories || [];
   for (const c of ADD_CATEGORIES) if (!s.categories.some((x) => x.name === c.name)) s.categories.push({ ...c });
   s.savings = s.savings || {};
+  // 以前の「月々の積立」（イオン銀行の額）を口座ごとの形へ
+  if (s.savings.monthly && !s.savings.routines) s.savings.routines = { aeon: s.savings.monthly };
+  delete s.savings.monthly;
+  s.living = s.living || {};
+  // 生活費に追加した項目・名前を変えた項目のカテゴリを、記録画面のボタンにも出す
+  const names = [...((s.living.custom || []).map((c) => c.name)), ...Object.values(s.living.items || {}).map((o) => o.name)].filter(Boolean);
+  for (const n of names) if (!s.categories.some((x) => x.name === n)) s.categories.push({ name: n, group: 'living' });
   return s;
 }

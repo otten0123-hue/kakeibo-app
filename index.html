@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <title>家計簿</title>
 </head>
 <body>
@@ -66,6 +66,17 @@
         </section>
         <section class="card">
           <div class="card-head">
+            <h2>月別</h2>
+            <div class="yearnav">
+              <button type="button" class="icon" id="in-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
+              <b id="in-year"></b>
+              <button type="button" class="icon" id="in-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
+            </div>
+          </div>
+          <div id="in-months" class="tbl pay"></div>
+        </section>
+        <section class="card">
+          <div class="card-head">
             <h2>年収の推移</h2>
             <div class="seg mini" id="in-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div>
           </div>
@@ -74,19 +85,6 @@
             <div class="legend"><span><i class="sw salary"></i>給料</span><span><i class="sw bonus"></i>賞与</span></div>
             <div id="in-chart" class="ybars"></div>
           </div>
-          <p class="sub" id="in-year-note"></p>
-        </section>
-        <section class="card">
-          <div class="card-head">
-            <h2>月別</h2>
-            <div class="yearnav">
-              <button type="button" class="icon" id="in-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
-              <b id="in-year"></b>
-              <button type="button" class="icon" id="in-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
-            </div>
-          </div>
-          <div id="in-months" class="tbl c5"></div>
-          <p class="sub">手取率の赤: 給料だけの月で、直近12か月の平均から3ポイント以上ずれた月（賞与のある月は比べない）。賞与はExcelの内訳の式から推定。給与明細の取り込み後に正確な値へ置き換え。</p>
         </section>
       </section>
 
@@ -94,40 +92,35 @@
       <section id="view-living" class="view">
         <div class="monthnav">
           <button type="button" class="icon" id="lv-prev" aria-label="前の月"><span data-icon="chevron-left"></span></button>
-          <div><b id="lv-month"></b><div class="sub" id="lv-period"></div></div>
+          <div><div class="month-big" id="lv-month"></div><div class="sub" id="lv-period"></div></div>
           <button type="button" class="icon" id="lv-next" aria-label="次の月"><span data-icon="chevron-right"></span></button>
         </div>
         <button id="home-inbox" type="button" class="inbox-badge" hidden></button>
-        <section class="card" id="lv-budget-card">
-          <div class="label" id="lv-budget-label">今月あと使えるお金</div>
-          <div class="big" id="home-budget">—</div>
-          <div class="meter" id="home-budget-meter-wrap" role="img"><div id="home-budget-meter"></div></div>
-          <div class="sub" id="home-budget-sub"></div>
-          <div class="kvs" id="lv-saving"></div>
-        </section>
         <section class="card">
-          <h2>想定と結果</h2>
+          <div class="card-head">
+            <h2>生活費</h2>
+            <button type="button" class="secondary small-btn add" id="lv-add" hidden><span data-icon="plus"></span>項目</button>
+          </div>
           <div id="lv-items" class="tbl c4"></div>
-          <p class="sub" id="lv-plan-note"></p>
-        </section>
-        <section class="card">
-          <h2>今後12か月の見通し</h2>
-          <div id="lv-outlook" class="tbl c3"></div>
-          <p class="sub">予測: 過去3年の同じ月の平均（なければ直近6か月）。予定比: Excelに予定が入っている項目だけで比べた差（赤は予定より多い）。行を押すと項目別。</p>
         </section>
         <section class="card">
           <h2 id="lv-records-title">記録</h2>
           <ul id="list" class="entries"></ul>
         </section>
+        <details class="card fold" id="lv-outlook-wrap">
+          <summary><h2>今後12か月の見立て</h2></summary>
+          <div id="lv-outlook" class="tbl c3"></div>
+        </details>
       </section>
 
       <!-- 貯蓄 -->
       <section id="view-saving" class="view" hidden>
         <section class="card">
-          <div class="label">貯蓄の合計（イオン＋UFJ＋楽天証券 元本）</div>
-          <div class="big" id="home-total">—</div>
-          <div class="sub" id="home-total-diff"></div>
-          <div class="kvs" id="home-accounts"></div>
+          <div class="label">貯蓄の合計（口座の実際の残高）</div>
+          <div class="big" id="sv-total">—</div>
+          <div class="sub" id="sv-total-sub"></div>
+          <div id="sv-accounts" class="tbl acc"></div>
+          <p class="sub" id="sv-acc-note">口座を押すと「入金済み」や送金を記録できます。</p>
         </section>
         <section class="card">
           <h2 id="sv-goal-title">今年の目標</h2>
@@ -138,67 +131,41 @@
           <div id="sv-proj" class="tbl c3"></div>
           <p class="sub" id="sv-proj-note"></p>
         </section>
-        <section class="card">
-          <div class="card-head">
-            <h2>年末残高の推移</h2>
-            <div class="seg mini" id="sv-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div>
-          </div>
+        <details class="card fold">
+          <summary><h2>これまでの年末残高</h2></summary>
+          <div class="card-head end"><div class="seg mini" id="sv-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div></div>
           <div id="sv-table" class="tbl c3"></div>
           <div id="sv-chart-wrap" hidden><div id="sv-chart" class="ybars single"></div></div>
-        </section>
-        <section class="card">
-          <div class="card-head">
-            <h2>口座の動き</h2>
-            <div class="yearnav">
-              <button type="button" class="icon" id="sv-prev" aria-label="前の月"><span data-icon="chevron-left"></span></button>
-              <b id="sv-month"></b>
-              <button type="button" class="icon" id="sv-next" aria-label="次の月"><span data-icon="chevron-right"></span></button>
-            </div>
-          </div>
-          <div id="sv-moves"></div>
-        </section>
+        </details>
       </section>
 
       <!-- 設定 -->
       <section id="view-settings" class="view" hidden>
         <section class="card">
-          <h2>暫定予算（毎月使えるお金）</h2>
+          <h2>あなたのこと</h2>
           <div class="tbl form">
-            <label class="tr"><span>合計</span><input id="s-budget-total" type="number" inputmode="numeric" min="0" step="1000"></label>
-            <label class="tr"><span>食費</span><input id="s-budget-food" type="number" inputmode="numeric" min="0" step="1000"></label>
-            <label class="tr"><span>猫</span><input id="s-budget-cat" type="number" inputmode="numeric" min="0" step="500"></label>
-            <div class="tr"><span>タバコ<div class="sub">自動: 1箱の値段×1日の箱数×日数</div></span><span class="num" id="s-auto-tobacco">—</span></div>
-            <div class="tr"><span>小遣い<div class="sub">自動: 合計の残り</div></span><span class="num" id="s-auto-pocket">—</span></div>
+            <label class="tr"><span>生年月日<div class="sub">貯蓄の見込みに年齢を出す</div></span><input id="s-birth" type="date"></label>
           </div>
-          <p class="sub" id="s-budget-month"></p>
+          <button id="s-save-profile" type="button" class="secondary full">保存</button>
         </section>
         <section class="card">
-          <h2>タバコ（<span id="s-tobacco-name"></span>）</h2>
-          <div class="tbl form">
-            <label class="tr"><span>1日の箱数</span><input id="s-packs" type="number" inputmode="decimal" min="0" step="0.5"></label>
-          </div>
-          <div class="sub list-head">1箱の値段（値上げしたら、その月から追加）</div>
-          <ul id="s-prices" class="plain list"></ul>
+          <h2>記録画面の項目</h2>
+          <p class="sub">チェックを外すと、記録画面のボタンから消えます（過去の記録はそのまま）。</p>
+          <div id="s-cats"></div>
           <div class="row-inline">
-            <input id="s-price-from" type="month" aria-label="開始月">
-            <input id="s-price" type="number" inputmode="numeric" min="1" placeholder="1箱の値段" aria-label="1箱の値段">
-            <button id="s-price-add" type="button" class="secondary small-btn">追加</button>
+            <select id="s-cat-group" aria-label="種類"><option value="special">特別支出</option><option value="income">収入</option></select>
+            <input id="s-cat-name" type="text" placeholder="項目名" aria-label="項目名">
+            <button id="s-cat-add" type="button" class="secondary small-btn">追加</button>
           </div>
+          <button id="s-save-cats" type="button" class="secondary full">保存</button>
         </section>
         <section class="card">
-          <h2>貯蓄</h2>
-          <div class="sub list-head">月々の積立（給与口座から貯蓄へ）。額を変えるときは、その月から追加</div>
-          <ul id="s-monthly" class="plain list"></ul>
-          <div class="row-inline">
-            <input id="s-monthly-from" type="month" aria-label="開始月">
-            <input id="s-monthly-amount" type="number" inputmode="numeric" min="0" step="10000" placeholder="月々の額" aria-label="月々の額">
-            <button id="s-monthly-add" type="button" class="secondary small-btn">追加</button>
-          </div>
-          <div class="tbl form">
-            <label class="tr"><span>生年月<div class="sub">入れると、将来の見込みを年齢で表示</div></span><input id="s-birth" type="month"></label>
-          </div>
+          <h2>色の見方</h2>
+          <div class="kv"><span>確定した金額・プラス</span><span class="num">黒</span></div>
+          <div class="kv"><span>マイナス・赤字・見立てより多い</span><span class="num ng">赤</span></div>
+          <div class="kv"><span>見立て・予定・まだ入っていない</span><span class="num fc">青</span></div>
+          <div class="kv"><span>記録がなく確認が必要</span><span class="num"><span class="chip">要確認</span></span></div>
         </section>
-        <button id="s-save" type="button">設定を保存</button>
         <p id="s-msg" class="sub"></p>
         <section class="card">
           <h2>データ</h2>
@@ -206,7 +173,7 @@
           <label class="row">移行データの入れ直し <input type="file" id="s-reimport" multiple accept=".json,application/json"></label>
           <p class="sub">legacy-monthly.json・plans.json を選ぶと、ドライブの同名ファイルを置き換えます。</p>
           <ul id="s-reimport-log" class="plain"></ul>
-          <button id="btn-logout" type="button" class="secondary">ログアウト</button>
+          <button id="btn-logout" type="button" class="secondary full">ログアウト</button>
         </section>
       </section>
     </main>
@@ -257,8 +224,60 @@
     </form>
   </dialog>
 
+  <!-- 生活費の項目（見立ての変更・項目の追加） -->
+  <dialog id="item-dialog">
+    <form id="item-form" method="dialog">
+      <div class="dialog-head"><b id="i-title"></b><button type="button" id="i-cancel" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
+      <div class="tbl form">
+        <label class="tr" id="i-name-row"><span>項目名</span><input id="i-name" type="text" autocomplete="off"></label>
+        <label class="tr" id="i-amount-row"><span>見立て</span><input id="i-amount" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="tr" id="i-price-row"><span>1箱の値段</span><input id="i-price" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="tr" id="i-packs-row"><span>1日の箱数</span><input id="i-packs" type="text" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <div class="seg wide" id="i-scope">
+        <button type="button" data-scope="once" class="active">この月だけ</button>
+        <button type="button" data-scope="routine">この月から毎月</button>
+      </div>
+      <p class="sub" id="i-info"></p>
+      <p id="i-error" class="error small"></p>
+      <div class="dialog-actions">
+        <button type="button" id="i-reset" class="secondary" hidden>元に戻す</button>
+        <button type="button" id="i-delete" class="danger" hidden>外す</button>
+        <button type="submit" id="i-save">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 貯蓄の口座（入金済み・送金・入出金） -->
+  <dialog id="acc-dialog">
+    <div class="dialog-head"><b id="a-title"></b><button type="button" id="a-close" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
+    <div id="a-summary" class="kvs first"></div>
+    <div id="a-pending"></div>
+    <div id="a-routine"></div>
+    <div class="sub list-head">入出金を記録</div>
+    <div class="seg wide" id="a-kind">
+      <button type="button" data-kind="send" class="active">送金</button>
+      <button type="button" data-kind="in">入金</button>
+      <button type="button" data-kind="out">引き出し</button>
+    </div>
+    <div class="tbl form">
+      <label class="tr" id="a-to-row"><span>送金先</span><select id="a-to"></select></label>
+      <label class="tr" id="a-cat-row"><span>内容</span><select id="a-cat"></select></label>
+      <label class="tr"><span>金額</span><input id="a-amount" type="text" inputmode="numeric" autocomplete="off"></label>
+      <label class="tr"><span>日付</span><input id="a-date" type="date"></label>
+      <label class="tr"><span>メモ</span><input id="a-memo" type="text" autocomplete="off"></label>
+    </div>
+    <p id="a-error" class="error small"></p>
+    <button type="button" id="a-save" class="full">記録</button>
+    <div id="a-recent"></div>
+    <details id="a-legacy" class="small-fold">
+      <summary>Excelの頃の月で、まだ入金していない月を足す</summary>
+      <div class="row-inline"><input id="a-legacy-month" type="month" aria-label="何月分"><button type="button" id="a-legacy-add" class="secondary small-btn">足す</button></div>
+    </details>
+  </dialog>
+
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=7"></script>
+  <script type="module" src="js/app.js?v=8"></script>
 </body>
 </html>

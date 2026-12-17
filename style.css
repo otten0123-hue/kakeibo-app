@@ -95,10 +95,10 @@ label.row input, label.row select { flex: 0 1 60%; min-width: 0; text-align: rig
 label.row input[type=file] { text-align: left; font-size: 13px; }
 .row-inline { display: flex; gap: 8px; margin: 6px 0 4px; flex-wrap: wrap; }
 .row-inline input { flex: 1 1 120px; }
-#s-save, #btn-logout { width: 100%; margin-top: 6px; }
+button.full { width: 100%; margin-top: 8px; }
 
 /* 設定の入力表（左に項目、右に入力欄をそろえる） */
-.tbl.form .tr { grid-template-columns: 1fr 9em; align-items: center; }
+.tbl.form .tr { grid-template-columns: 1fr 10.5em; align-items: center; }
 .tbl.form input { width: 100%; text-align: right; }
 .tbl.form .num { padding-right: 11px; }
 .list-head { margin-top: 8px; }
@@ -126,7 +126,7 @@ ul.list .link { min-height: 28px; }
 
 /* ---- 月の切り替え ---- */
 .monthnav { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; padding: 4px 0; }
-.monthnav b { font-size: 17px; }
+.month-big { font-size: 22px; font-weight: 700; letter-spacing: .5px; }
 .yearnav { display: flex; align-items: center; gap: 2px; font-size: 14px; }
 .yearnav button.icon { min-width: 34px; min-height: 34px; }
 
@@ -240,3 +240,39 @@ details#e-more .seg { display: grid; width: 100%; margin: 6px 0; }
 @media (min-width: 760px) {
   main { max-width: 760px; }
 }
+
+/* 2026-12-18 改訂: 生活費の表・給料の月別・貯蓄の口座・折りたたみ */
+.tbl.c4 .tr { grid-template-columns: minmax(6em, 1fr) 5.4em 5.4em 4.9em; gap: 6px; font-size: 13.5px; }
+.tbl.c4 button.tr, .tbl.acc button.tr { font-size: 13.5px; padding-top: 8px; padding-bottom: 8px; }
+.tbl.c4 button.tr:active, .tbl.acc button.tr:active { background: var(--sel); }
+.tbl.pay .tr { grid-template-columns: 1fr 6em 6em 3.6em; gap: 6px; font-size: 13px; }
+.tr.bonus { border-top: none; }
+.tr.bonus > span:first-child { padding-left: 12px; }
+.tr.note { grid-template-columns: 1fr !important; padding-top: 0; }
+.tbl.acc { margin-top: 10px; }
+.tbl.acc .tr { grid-template-columns: 1fr 7.2em 7.2em; align-items: center; }
+.tbl.acc .chip { margin-top: 3px; }
+.sub.age { display: inline; margin-left: 6px; }
+details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { margin: 0; }
+details.fold > summary::after { content: '開く'; font-size: 12px; color: var(--muted); }
+details.fold[open] > summary::after { content: '閉じる'; }
+details.fold[open] > summary { margin-bottom: 8px; }
+.card-head.end { justify-content: flex-end; }
+.seg.wide { display: grid; width: 100%; margin: 8px 0; }
+.tr.pendrow { grid-template-columns: 1fr 6.5em 5.6em; align-items: center; background: var(--blue-bg); padding-left: 6px; }
+.tr.pendrow button { min-height: 34px; padding: 0 8px; font-size: 13px; }
+.tr.recent { grid-template-columns: 1fr 6.5em 4.2em; align-items: center; font-size: 13px; }
+.tr.recent .link { min-height: 28px; font-size: 12px; }
+#a-summary { margin-top: 4px; }
+.kvs.first { border-top: none; }
+#acc-dialog .tbl.form { margin-top: 4px; }
+details.small-fold { margin-top: 10px; font-size: 13px; }
+details.small-fold > summary { color: var(--muted); cursor: pointer; padding: 4px 0; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; }
+.check { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; min-height: 32px; }
+.check input { width: 18px; height: 18px; }
+button.add { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 10px; font-size: 13px; }
+button.add .ico { width: 16px; height: 16px; }
+#i-scope { margin-top: 10px; }
