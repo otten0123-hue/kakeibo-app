@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=10';
-import * as PS from './payslip.js?v=10';
+import * as C from './calc.js?v=11';
+import * as PS from './payslip.js?v=11';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -261,6 +261,12 @@ function unitTests() {
   eq('明細どおりに給料と賞与を分ける', [apM[0].pay.salary, apM[0].pay.bonus, apM[0].pay.bonusNet], [500, 1000, 800]);
   eq('明細がそろった月は額面・手取も明細の値（Excelの打ち間違いを直す）', [apM[1].gross, apM[1].net, apM[1].slipFix.gross], [1010, 810, 1000]);
   eq('賞与の明細がない月は残りを賞与として、合計はExcelのまま', [apM[2].gross, apM[2].pay.bonus, apM[2].pay.bonusNet], [9000, 5000, 4000]);
+  const reS = C.payslipRecord({ kind: 'salary', titleMonth: '2026-11', workMonth: '2026-11', payMonth: '2026-12', gross: 510000, net: 410000, deductTotal: 100000, pay: [{ name: '基本給', amount: 500000 }, { name: '立替経費精算', amount: 10000 }], deduct: [], checks: {} });
+  const reE = C.payslipEntries(reS, [], slipS).upsert;
+  eq('立替経費精算は給料に入れず、別の入金にする', reE.map((e) => [e.category, e.amount, e.gross ?? null]), [['給与', 400000, 500000], ['立替精算', 10000, null]]);
+  const reM = [{ month: '2025-09', kind: 'legacy', gross: 500000, net: 400000 }];
+  C.applyPayslips(reM, { slips: [reS].map((x) => ({ ...x, payMonth: '2025-09' })) }, '2026-12');
+  eq('立替経費精算を除くとExcelと一致（直さない）', [reM[0].gross, reM[0].net, reM[0].slipFix || null], [500000, 400000, null]);
 }
 
 // ---------- 照合 ----------
