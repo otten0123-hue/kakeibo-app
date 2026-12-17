@@ -276,3 +276,7 @@ details.small-fold > summary { color: var(--muted); cursor: pointer; padding: 4p
 button.add { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 10px; font-size: 13px; }
 button.add .ico { width: 16px; height: 16px; }
 #i-scope { margin-top: 10px; }
+.fab-label { display: none; font-size: 15px; font-weight: 700; margin-left: 4px; }
+.fab.labeled { width: auto; padding: 0 18px 0 14px; }
+.fab.labeled .fab-label { display: inline; }
+.pay-box { margin-top: 12px; border-top: 1px solid var(--line-strong); padding-top: 4px; }

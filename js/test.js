@@ -1,5 +1,5 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=8';
+import * as C from './calc.js?v=9';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -225,6 +225,16 @@ function unitTests() {
   eq('入金待ち（11月分のイオンは入金済み）', pd.map((p) => `${p.month}:${p.account}:${p.amount}`).join(','), '2026-10:aeon:100000,2026-11:ufj:30000,2026-12:aeon:100000');
   const sb = C.savingBalances({ settings: { ...svS, accounts: [{ id: 'aeon', inTotal: true }, { id: 'ufj', inTotal: true }] }, ledger: [dep], legacy: lg }, '2026-12', fb);
   eq('実際の残高と入金した体の残高（イオン）', [sb.actual.aeon, sb.pending.aeon, sb.book.aeon], [100000, 200000, 300000]);
+  const mvS = { ledgerStartMonth: '2026-12', accounts: ['aeon', 'ufj', 'rakuten'].map((id) => ({ id, inTotal: true })) };
+  const mvL = { months: [
+    { month: '2026-02', rakuten: { deposit1: 300 }, aeon: { items: [{ amount: -300, memo: '楽天へ' }] } },
+    { month: '2026-06', rakuten: { deposit1: 1000, deposit2: 1000 }, aeon: { items: [{ amount: -1000, memo: '' }] }, ufj: { items: [{ amount: -1000, memo: '' }, { amount: -50, memo: '買い物' }] } },
+  ] };
+  const mvE = C.makeEntries({ type: 'transfer', amount: 70, date: '2026-12-20', account: 'ufj', toAccount: 'rakuten' }, mvS);
+  const mv = C.savingMoves({ legacy: mvL, ledger: mvE, settings: mvS });
+  eq('口座間の移動（Excel分は同じ額の出金と組にする）', mv.map((m) => `${m.from}>${m.to}:${m.amount}`).join(','), 'aeon>rakuten:300,aeon>rakuten:1000,ufj>rakuten:1000,ufj>rakuten:70');
+  eq('楽天証券の元本の出どころ', C.moveTotals(mv, 'rakuten').received, { aeon: 1300, ufj: 1070 });
+  eq('UFJから送った先', C.moveTotals(mv, 'ufj').sent, { rakuten: 1070 });
   eq('入金済みの記録は貯金として数える', C.summarizeLedger([dep], '2026-12', svS).saving.aeon, 100000);
 }
 

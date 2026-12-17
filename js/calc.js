@@ -768,6 +768,43 @@ export function savingBalances(ctx, month, fallback = null) {
   };
 }
 
+// 貯蓄口座どうしの移動（イオン→楽天証券など）を、どこから・どこへ・いくらで並べる
+//   Excelの分: 楽天証券などへの入金と、ほかの貯蓄口座の同じ額の出金を組にする（savingLines と同じ見分け方）
+//   アプリの分: 口座間の移動の記録で、両方が貯蓄口座のもの
+export function savingMoves({ legacy, ledger, settings }) {
+  const ids = savingAccountIds(settings);
+  const start = (settings && settings.ledgerStartMonth) || '9999-12';
+  const moves = [];
+  for (const r of (legacy && legacy.months) || []) {
+    if (r.month >= start) continue;
+    const items = summarizeRecord(r, settings).items.filter((i) => ids.includes(i.account)).map((i) => ({ ...i }));
+    for (const a of items) {
+      if (a.used || a.amount <= 0) continue;
+      const b = items.find((x) => !x.used && x !== a && x.account !== a.account && x.amount === -a.amount);
+      if (!b) continue;
+      a.used = b.used = true;
+      moves.push({ month: r.month, from: b.account, to: a.account, amount: a.amount, memo: b.memo || '', legacy: true });
+    }
+  }
+  for (const e of ledger || []) {
+    if (e.type !== 'transfer' || e.amount >= 0 || (e.status || 'actual') !== 'actual' || !ids.includes(e.account)) continue;
+    const pair = (ledger || []).find((x) => x.transferId === e.transferId && x !== e);
+    if (pair && ids.includes(pair.account)) moves.push({ month: e.month, date: e.date, from: e.account, to: pair.account, amount: -e.amount, memo: e.memo || '', legacy: false });
+  }
+  return moves.sort((a, b) => (a.date || a.month).localeCompare(b.date || b.month));
+}
+
+// 口座ごとの「どこへいくら送ったか」「どこからいくら来たか」
+export function moveTotals(moves, account) {
+  const sent = {};
+  const received = {};
+  for (const m of moves) {
+    if (m.from === account) sent[m.to] = (sent[m.to] || 0) + m.amount;
+    if (m.to === account) received[m.from] = (received[m.from] || 0) + m.amount;
+  }
+  return { sent, received };
+}
+
 // 「入金済み」の記録（ledger に入れる1件）
 export function makeDeposit({ account, forMonth, amount, date, settings }, now = new Date()) {
   return {
