@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定・プラス／赤＝マイナス・赤字／青＝見立て・予定・未記録（未確定）
-import * as C from './calc.js?v=13';
-import * as D from './drive.js?v=13';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=13';
-import * as P from './payslip.js?v=13';
+import * as C from './calc.js?v=14';
+import * as D from './drive.js?v=14';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=14';
+import * as P from './payslip.js?v=14';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -676,7 +676,9 @@ function renderIncome() {
     if (r.slips.some((x) => x.kind === 'salary')) salWhen.append(h('span', { class: 'tag k-deposit' }, '明細'));
     out.push(slipRow(cls, 'salary', salWhen, tn(C.yen(r.salary), c),
       tn(r.salaryNet == null ? '—' : C.yen(r.salaryNet), c), tn(pct(salRate), r.alert ? 'ng' : c)));
-    if (r.slipFix) out.push(row('note', h('span', { class: 'sub' }, `Excelの値（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）を明細の値に直して表示`)));
+    if (r.slipFix) out.push(row('note', h('span', { class: 'sub' }, r.slipFix.reimburse
+      ? `Excelは立替経費精算 ${C.yen(r.slipFix.reimburse)} を額面に含めていた（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）。給料にも賞与にも入れず、明細の値で表示`
+      : `Excelの値（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）を明細の値に直して表示`)));
     if (r.bonus) {
       const bRate = r.bonusNet != null ? r.bonusNet / r.bonus : null;
       const bWhen = h('span', { class: c }, '賞与', h('div', { class: `sub ${c}` }, `${mm}月支給`));

@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=13';
-import * as PS from './payslip.js?v=13';
+import * as C from './calc.js?v=14';
+import * as PS from './payslip.js?v=14';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -260,13 +260,20 @@ function unitTests() {
   C.applyPayslips(apM, { slips: [slp('2025-06', 'salary', 500, 400), slp('2025-06', 'bonus', 1000, 800), slp('2025-07', 'salary', 1010, 810), slp('2025-08', 'salary', 4000, 3000)] }, '2026-12');
   eq('明細どおりに給料と賞与を分ける', [apM[0].pay.salary, apM[0].pay.bonus, apM[0].pay.bonusNet], [500, 1000, 800]);
   eq('明細がそろった月は額面・手取も明細の値（Excelの打ち間違いを直す）', [apM[1].gross, apM[1].net, apM[1].slipFix.gross], [1010, 810, 1000]);
-  eq('賞与の明細がない月は残りを賞与として、合計はExcelのまま', [apM[2].gross, apM[2].pay.bonus, apM[2].pay.bonusNet], [9000, 5000, 4000]);
+  eq('賞与の明細がない月は、Excelとの差があっても賞与0（明細の値にする）', [apM[2].gross, apM[2].net, apM[2].pay.bonus, apM[2].pay.salary], [4000, 3000, 0, 4000]);
   const reS = C.payslipRecord({ kind: 'salary', titleMonth: '2026-11', workMonth: '2026-11', payMonth: '2026-12', gross: 510000, net: 410000, deductTotal: 100000, pay: [{ name: '基本給', amount: 500000 }, { name: '立替経費精算', amount: 10000 }], deduct: [], checks: {} });
   const reE = C.payslipEntries(reS, [], slipS).upsert;
   eq('立替経費精算は給料に入れず、別の入金にする', reE.map((e) => [e.category, e.amount, e.gross ?? null]), [['給与', 400000, 500000], ['立替精算', 10000, null]]);
   const reM = [{ month: '2025-09', kind: 'legacy', gross: 500000, net: 400000 }];
   C.applyPayslips(reM, { slips: [reS].map((x) => ({ ...x, payMonth: '2025-09' })) }, '2026-12');
   eq('立替経費精算を除くとExcelと一致（直さない）', [reM[0].gross, reM[0].net, reM[0].slipFix || null], [500000, 400000, null]);
+  // 再発防止: Excelが立替経費精算を額面に含めた月（2026年4・5・10月）に、立替が賞与にならない
+  const reX = [{ month: '2025-10', kind: 'legacy', gross: 510000, net: 410000 }];
+  C.applyPayslips(reX, { slips: [{ ...reS, payMonth: '2025-10' }] }, '2026-12');
+  eq('Excelが立替を額面に含めた月: 賞与0・額面と手取は立替を除く', [reX[0].pay.bonus, reX[0].pay.salary, reX[0].gross, reX[0].net], [0, 500000, 500000, 400000]);
+  eq('Excelが立替を額面に含めた月: 理由として立替の額を残す', [reX[0].slipFix.gross, reX[0].slipFix.reimburse], [510000, 10000]);
+  const bonusRows = [...apM, ...reM, ...reX].filter((m) => m.pay && m.pay.bonus > 0 && m.pay.bonusNet === m.pay.bonus);
+  eq('手取率100%の賞与（額面＝手取）が出ない', bonusRows.length, 0);
 
   line('<h2>クレカの請求額（メール）</h2>');
   eq('旧形式のメール本文を読む', C.parseTfBill('次回のお支払い予定金額をご案内いたします。\nお支払い日：2025年12月2日\nお支払い予定金額：32442円\n【2025年12月】'), { payDate: '2025-12-02', amount: 32442 });

@@ -952,7 +952,7 @@ export function payslipRecord(slip, { file = '', source = 'gmail' } = {}, now = 
   };
 }
 
-// 立替経費精算は、立て替えたお金が戻ってきただけなので給料（額面・手取）に入れない（Excelも入れていない）
+// 立替経費精算は、立て替えたお金が戻ってきただけなので給料（額面・手取）に入れない（Excelは2026年4・5・10月だけ額面に含めていた）
 export const REIMBURSE_ITEMS = ['立替経費精算'];
 export function slipReimburse(slip) {
   return sum((slip.pay || []).filter((p) => REIMBURSE_ITEMS.includes(p.name)).map((p) => p.amount));
@@ -991,7 +991,7 @@ export function payslipEntries(rec, ledger, settings, now = new Date()) {
   return { upsert: [e, ...extra], note: inc.reimburse ? `入金を記録（立替経費精算 ${yen(inc.reimburse)} は別に記録）` : '入金を記録' };
 }
 
-// 月次に明細の値を当てる: 給料と賞与の内訳は明細どおり。Excelの月は額面・手取も明細の値にする（Excelの打ち間違いを直す）
+// 月次に明細の値を当てる: 給料と賞与は明細どおり（賞与は賞与明細だけ）。Excelの月も額面・手取を明細の値にする
 export function applyPayslips(months, payslips, start = '9999-12') {
   const slips = (payslips && payslips.slips) || [];
   if (!slips.length) return;
@@ -1001,22 +1001,18 @@ export function applyPayslips(months, payslips, start = '9999-12') {
     const list = by.get(s.month);
     if (!list || s.kind === 'planned') continue;
     const part = (k, f) => sum(list.filter((x) => x.kind === k).map((x) => slipIncome(x)[f]));
-    const hasSal = list.some((x) => x.kind === 'salary');
-    const hasBon = list.some((x) => x.kind === 'bonus');
     const pay = { salary: part('salary', 'gross'), bonus: part('bonus', 'gross'), salaryNet: part('salary', 'net'), bonusNet: part('bonus', 'net'), mixed: false, fromSlip: true };
     const g = sum(list.map((x) => slipIncome(x).gross));
     const n = sum(list.map((x) => slipIncome(x).net));
     if (s.month < start && s.gross != null) {
-      const rest = s.gross - g;
-      // 明細がそろっていない月（給料だけ・賞与だけ）は、足りない分を Excel の値から出す
-      if (rest > 1000 && hasSal && !hasBon) { pay.bonus = rest; pay.bonusNet = s.net != null ? s.net - n : null; pay.partial = true; }
-      else if (rest > 1000 && hasBon && !hasSal) { pay.salary = rest; pay.salaryNet = s.net != null ? s.net - n : null; pay.partial = true; }
-      else {
-        // 明細がそろっている月は、額面・手取も明細の値にする（Excelの打ち間違いを直す）
-        if (g !== s.gross || n !== s.net) s.slipFix = { gross: s.gross, net: s.net };
-        s.gross = g;
-        s.net = n;
+      // 明細がある月は明細だけを正とする。賞与は賞与明細の分だけ。
+      // Excelとの差を賞与や給料とみなさない（Excelが立替経費精算を額面に含めた月に、差が賞与になっていた）
+      if (g !== s.gross || n !== s.net) {
+        const re = sum(list.map((x) => slipReimburse(x)));
+        s.slipFix = { gross: s.gross, net: s.net, reimburse: re > 0 && s.gross - g === re && s.net - n === re ? re : 0 };
       }
+      s.gross = g;
+      s.net = n;
     }
     s.pay = pay;
     s.slips = list;
