@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定・プラス／赤＝マイナス・赤字／青＝見立て・予定・未記録（未確定）
-import * as C from './calc.js?v=12';
-import * as D from './drive.js?v=12';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=12';
-import * as P from './payslip.js?v=12';
+import * as C from './calc.js?v=13';
+import * as D from './drive.js?v=13';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=13';
+import * as P from './payslip.js?v=13';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -292,8 +292,12 @@ function renderLivingItems(m, cur, start) {
     if (it.source === 'month') subs.push('この月だけ');
     const billCat = it.cats.find((c) => c in bills);
     if (billCat) {
-      if (!legacyMonth) subs.push(state.ledger.some((e) => e.month === m && e.category === billCat && e.billKey) ? 'メールの請求額' : `メールでは ${C.yen(bills[billCat])}`);
-      else if (raw !== bills[billCat]) subs.push(`メールでは ${C.yen(bills[billCat])}`);
+      const bl = bills[billCat];
+      if (!legacyMonth) {
+        const linked = bl.bills.some((b) => state.ledger.some((e) => e.billKey === b.key));
+        subs.push(!linked ? `メールでは ${C.yen(bl.amount)}` : bl.reimburse ? `メール ${C.yen(bl.amount)} − 立替 ${C.yen(bl.reimburse)}` : 'メールの請求額');
+      } else if (raw != null && bl.amount > raw) subs.push(`メールでは ${C.yen(bl.amount)}（うち立替 ${C.yen(bl.amount - raw)}）`);
+      else if (raw !== bl.amount) subs.push(`メールでは ${C.yen(bl.amount)}`);
     }
     const name = h('span', {}, it.name, subs.length ? h('div', { class: 'sub' }, subs.join('　')) : null);
     if (legacyMonth) {
@@ -422,7 +426,44 @@ function openItem(it, month) {
     fillSelect($('i-pay-account'), state.settings.accounts.map((a) => [a.id, a.name]), SALARY_CATS.includes(itemCategory(it)) ? 'salary' : 'cash');
     renderItemPays();
   }
+  // メールの請求額（カードの項目）: うち立替（仕事の分）を入れられる
+  const bill = !adding && month >= ledgerStart() ? billOfItem(it, month) : null;
+  $('i-bill').hidden = !bill;
+  if (bill) {
+    const sp = C.billSplit(bill);
+    $('i-bill-info').textContent = `${Number(bill.payDate.slice(5, 7))}月${Number(bill.payDate.slice(8))}日払い ${C.yen(bill.amount)}円${sp.reimburse ? `（生活費 ${C.yen(sp.living)}・立替 ${C.yen(sp.reimburse)}）` : ''}`;
+    $('i-bill-reimb').value = sp.reimburse ? String(sp.reimburse) : '';
+  }
   $('item-dialog').showModal();
+}
+
+// その項目・その月のメールの請求額（1件）
+function billOfItem(it, month) {
+  return ((state.bills && state.bills.bills) || []).find((b) => b.month === month && it.cats.includes(C.BILL_CARDS[b.card].category)) || null;
+}
+
+async function saveBillReimburse() {
+  const bill = billOfItem(itemForm.item, itemForm.month);
+  if (!bill) return;
+  $('i-error').textContent = '';
+  const raw = $('i-bill-reimb').value.trim();
+  const r = raw ? parseYen(raw) : 0;
+  if (!Number.isInteger(r) || r < 0 || r > bill.amount) {
+    $('i-error').textContent = `立替は0〜${C.yen(bill.amount)}円で入れてください`;
+    return;
+  }
+  $('i-bill-save').disabled = true;
+  try {
+    const next = { ...bill, reimburse: r };
+    await saveBills([next]);
+    const res = C.billEntries(state.bills.bills.find((b) => b.key === bill.key), state.ledger, state.settings);
+    if (res.upsert.length || res.remove.length) await saveEntries({ upsert: res.upsert, remove: res.remove });
+    renderAll();
+    $('item-dialog').close();
+  } catch (e) {
+    $('i-error').textContent = e.message;
+  }
+  $('i-bill-save').disabled = false;
 }
 
 // 項目の記録に使うカテゴリ（名前を変えた項目は新しい名前、猫ご飯は「猫」）
@@ -1208,15 +1249,17 @@ async function importBills() {
     // 同じ支払日のメールが複数あれば、保存した（新しいメールの）値で記録する
     const stored = new Map(state.bills.bills.map((b) => [b.key, b]));
     const upsert = [];
+    const remove = [];
     let ledger = [...state.ledger];
     for (const key of new Set(recs.map((b) => b.key))) {
       const b = stored.get(key);
       const r = C.billEntries(b, ledger, state.settings);
       upsert.push(...r.upsert);
-      ledger = ledger.filter((e) => !r.upsert.some((u) => u.id === e.id)).concat(r.upsert);
-      if (r.upsert.length) billLog.push([`${monthLabel(b.month)} ${C.BILL_CARDS[b.card].category} ${C.yen(b.amount)}円: ${r.note}`, 'ok']);
+      remove.push(...r.remove);
+      ledger = ledger.filter((e) => !r.upsert.some((u) => u.id === e.id) && !r.remove.includes(e)).concat(r.upsert);
+      if (r.upsert.length || r.remove.length) billLog.push([`${monthLabel(b.month)} ${C.BILL_CARDS[b.card].category} ${C.yen(b.amount)}円: ${r.note}`, 'ok']);
     }
-    if (upsert.length) await saveEntries({ upsert });
+    if (upsert.length || remove.length) await saveEntries({ upsert, remove });
   }
   for (const f of done) await D.trash(f.id);
   state.billInbox = state.billInbox.filter((x) => !done.includes(x));
@@ -1229,7 +1272,10 @@ function billsOf(month) {
   for (const b of (state.bills && state.bills.bills) || []) {
     if (b.month !== month) continue;
     const cat = C.BILL_CARDS[b.card].category;
-    out[cat] = (out[cat] || 0) + b.amount;
+    const o = out[cat] || (out[cat] = { amount: 0, reimburse: 0, bills: [] });
+    o.amount += b.amount;
+    o.reimburse += C.billSplit(b).reimburse;
+    o.bills.push(b);
   }
   return out;
 }
@@ -1507,6 +1553,7 @@ function bind() {
   // 生活費の画面の＋は「項目を追加」。ほかの画面は記録
   $('fab').addEventListener('click', () => (ui.view === 'living' ? openItem(null, ui.lvMonth < ledgerStart() ? thisMonth() : ui.lvMonth) : openEntry(null)));
   $('i-pay-save').addEventListener('click', saveItemPay);
+  $('i-bill-save').addEventListener('click', saveBillReimburse);
   $('i-pay-amount').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveItemPay(); } });
   $('home-inbox').addEventListener('click', () => alert('確認待ちの画面は段階3で作ります'));
 

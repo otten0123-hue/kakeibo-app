@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=12';
-import * as PS from './payslip.js?v=12';
+import * as C from './calc.js?v=13';
+import * as PS from './payslip.js?v=13';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -211,7 +211,7 @@ function unitTests() {
     { month: '2026-04', kind: 'planned', saving: { aeon: 110000 }, items: [] }], '2026', '2026-12');
   eq('年の内訳（予定の月は数えない）', [sy.deposit, sy.interest, sy.out, sy.increase], [110000, 500, -10000, 100500]);
   const ns = C.normalizeSettings({ categories: [{ name: '給与', group: 'income' }] });
-  eq('利息・返金・返済のカテゴリを足す', ns.categories.map((c) => c.name).join(','), '給与,利息,返金・返済');
+  eq('利息・返金・返済・立替のカテゴリを足す', ns.categories.map((c) => c.name).join(','), '給与,利息,返金・返済,立替精算,立替（仕事）');
   const ns2 = C.normalizeSettings({ savings: { monthly: [{ from: '2026-01', amount: 100000 }] } });
   eq('以前の「月々の積立」はイオン銀行の額へ', [ns2.savings.routines.aeon[0].amount, ns2.savings.monthly], [100000, undefined]);
 
@@ -288,6 +288,18 @@ function unitTests() {
   eq('手入力のTFはメールの値に直す（同じ記録）', [be3.upsert.length, be3.upsert[0].id === manTF[0].id, be3.upsert[0].amount], [1, true, -43387]);
   eq('Excelの期間は記録しない', C.billEntries(C.billRecord({ card: 'tf', payDate: '2026-12-02', amount: 30000 }, bS), [], bS).upsert.length, 0);
   eq('請求0円は記録しない', C.billEntries({ ...bill, amount: 0 }, [], bS).upsert.length, 0);
+  const rb = { ...bill, amount: 243197, reimburse: 190800 };
+  const be4 = C.billEntries(rb, [], bS);
+  eq('立替の分は「立替（仕事）」に分けて記録（生活費はその残り）', be4.upsert.map((e) => [e.category, e.amount, e.account, e.billKey]), [['クレカ（TF）', -52397, 'salary', 'tf-2027-01-04'], ['立替（仕事）', -190800, 'salary', 'tf-2027-01-04']]);
+  const be5 = C.billEntries(rb, be1.upsert, bS);
+  eq('あとから立替を入れると、TFの記録を直して立替を足す', [be5.upsert.length, be5.upsert[0].id === be1.upsert[0].id, be5.upsert[0].amount, be5.upsert[1].category], [2, true, -52397, '立替（仕事）']);
+  const be6 = C.billEntries({ ...rb, reimburse: 0 }, be4.upsert, bS);
+  eq('立替を0にすると立替の記録を外し、TFを請求額に戻す', [be6.remove.map((e) => e.category), be6.upsert.map((e) => e.amount)], [['立替（仕事）'], [-243197]]);
+  eq('立替は請求額を超えない', C.billSplit({ amount: 1000, reimburse: 5000 }), { living: 0, reimburse: 1000 });
+  eq('新しいメールでも入れておいた立替は引き継ぐ', C.mergeBills([{ ...bill, reimburse: 1000 }], [newer]).map((b) => [b.amount, b.reimburse]), [[44000, 1000]]);
+  const catS = C.normalizeSettings({ ...bS, categories: [{ name: 'クレカ（TF）', group: 'living' }], accounts: [] });
+  const sumR = C.summarizeLedger(be4.upsert, '2026-12', catS);
+  eq('立替（仕事）は生活費に数えない（口座からは請求額どおり出る）', [sumR.living, sumR.flow.salary], [52397, -243197]);
 }
 
 // ---------- 照合 ----------

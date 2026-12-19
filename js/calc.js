@@ -920,7 +920,7 @@ export function yearEndTotals(months) {
 
 // ---------- 設定の補い ----------
 // 古い設定にないカテゴリを足す（画面の中だけ。設定を保存したときにドライブにも入る）
-const ADD_CATEGORIES = [{ name: '利息', group: 'income' }, { name: '返金・返済', group: 'income' }];
+const ADD_CATEGORIES = [{ name: '利息', group: 'income' }, { name: '返金・返済', group: 'income' }, { name: '立替精算', group: 'income' }, { name: '立替（仕事）', group: 'reimburse' }];
 export function normalizeSettings(settings) {
   const s = JSON.parse(JSON.stringify(settings || {}));
   s.categories = s.categories || [];
@@ -1057,37 +1057,56 @@ export function billRecord(raw, settings) {
   };
 }
 
-// 同じ支払日の請求が2通あれば、新しいメールの値を使う
+// 同じ支払日の請求が2通あれば、新しいメールの値を使う（入れておいた立替の額は引き継ぐ）
 export function mergeBills(old, add) {
   const by = new Map((old || []).map((b) => [b.key, b]));
   for (const b of add) {
     const o = by.get(b.key);
-    if (!o || (b.mailDate || '') >= (o.mailDate || '')) by.set(b.key, b);
+    if (!o) by.set(b.key, b);
+    else if ((b.mailDate || '') >= (o.mailDate || '')) by.set(b.key, b.reimburse == null && o.reimburse != null ? { ...b, reimburse: o.reimburse } : b);
   }
   return [...by.values()].sort((a, b) => a.payDate.localeCompare(b.payDate) || a.card.localeCompare(b.card));
 }
 
-// 請求額 → 取引（アプリで記録する月だけ）
+// カードで立て替えた仕事の分（給与明細の立替経費精算で戻る）。生活費にも特別支出にも数えない
+export const REIMBURSE_CATEGORY = '立替（仕事）';
+
+// 請求額のうち生活費の分と立替の分
+export function billSplit(bill) {
+  const r = Math.min(Math.max(Math.round(bill.reimburse || 0), 0), bill.amount);
+  return { living: bill.amount - r, reimburse: r };
+}
+
+// 請求額 → 取引（アプリで記録する月だけ）。生活費の分は「クレカ（TF）」、立替の分は「立替（仕事）」
 export function billEntries(bill, ledger, settings, now = new Date()) {
   const start = (settings && settings.ledgerStartMonth) || '9999-12';
-  if (bill.month < start) return { upsert: [], note: 'Excelの期間（記録しない）' };
+  if (bill.month < start) return { upsert: [], remove: [], note: 'Excelの期間（記録しない）' };
   const card = BILL_CARDS[bill.card];
-  const list = (ledger || []).filter((e) => e.type === 'expense' && e.category === card.category && e.month === bill.month);
-  const same = list.find((e) => e.billKey === bill.key);
-  if (same) {
-    if (-same.amount === bill.amount || bill.amount <= 0) return { upsert: [], note: '記録済み' };
-    return { upsert: [{ ...same, amount: -bill.amount, updatedAt: isoLocal(now) }], note: `${yen(-same.amount)} を新しいメールの ${yen(bill.amount)} に直した` };
-  }
-  if (bill.amount <= 0) return { upsert: [], note: '請求なし' };
-  const manual = list.find((e) => !e.billKey);
-  if (manual) {
-    return {
-      upsert: [{ ...manual, amount: -bill.amount, billKey: bill.key, updatedAt: isoLocal(now) }],
-      note: -manual.amount === bill.amount ? '手入力の記録にメールをつないだ' : `手入力の ${yen(-manual.amount)} をメールの ${yen(bill.amount)} に直した`,
-    };
-  }
+  const sp = billSplit(bill);
   const [, m, d] = bill.payDate.split('-').map(Number);
-  const [e] = makeEntries({ type: 'expense', amount: bill.amount, date: bill.payDate, month: bill.month, account: card.account, category: card.category, memo: `${m}月${d}日払い（メール）`, source: 'gmail' }, settings, now);
-  e.billKey = bill.key;
-  return { upsert: [e], note: '記録した' };
+  const upsert = [];
+  const remove = [];
+  const notes = [];
+  for (const [category, amount] of [[card.category, sp.living], [REIMBURSE_CATEGORY, sp.reimburse]]) {
+    const list = (ledger || []).filter((e) => e.type === 'expense' && e.category === category && e.month === bill.month);
+    // 生活費の分は、手入力の同じ項目があればそれをメールの値に直す
+    const cur = list.find((e) => e.billKey === bill.key) || (category === card.category ? list.find((e) => !e.billKey) : null);
+    const label = category === card.category ? '' : '立替 ';
+    if (amount <= 0) {
+      if (cur && cur.billKey) { remove.push(cur); notes.push(`${label}${yen(-cur.amount)} を外した`); }
+      continue;
+    }
+    if (cur) {
+      if (-cur.amount === amount && cur.billKey === bill.key) continue;
+      upsert.push({ ...cur, amount: -amount, billKey: bill.key, updatedAt: isoLocal(now) });
+      notes.push(!cur.billKey ? (-cur.amount === amount ? '手入力の記録にメールをつないだ' : `手入力の ${yen(-cur.amount)} をメールの ${yen(amount)} に直した`) : `${label}${yen(-cur.amount)} を ${yen(amount)} に直した`);
+      continue;
+    }
+    const [e] = makeEntries({ type: 'expense', amount, date: bill.payDate, month: bill.month, account: card.account, category, memo: `${m}月${d}日払い（メール${category === card.category ? '' : '・TFの立替分'}）`, source: 'gmail' }, settings, now);
+    e.billKey = bill.key;
+    upsert.push(e);
+    notes.push(`${label}記録した`);
+  }
+  if (!upsert.length && !remove.length) return { upsert, remove, note: bill.amount <= 0 ? '請求なし' : '記録済み' };
+  return { upsert, remove, note: notes.join('、') };
 }
