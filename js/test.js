@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=11';
-import * as PS from './payslip.js?v=11';
+import * as C from './calc.js?v=12';
+import * as PS from './payslip.js?v=12';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -267,6 +267,27 @@ function unitTests() {
   const reM = [{ month: '2025-09', kind: 'legacy', gross: 500000, net: 400000 }];
   C.applyPayslips(reM, { slips: [reS].map((x) => ({ ...x, payMonth: '2025-09' })) }, '2026-12');
   eq('立替経費精算を除くとExcelと一致（直さない）', [reM[0].gross, reM[0].net, reM[0].slipFix || null], [500000, 400000, null]);
+
+  line('<h2>クレカの請求額（メール）</h2>');
+  eq('旧形式のメール本文を読む', C.parseTfBill('次回のお支払い予定金額をご案内いたします。\nお支払い日：2025年12月2日\nお支払い予定金額：32442円\n【2025年12月】'), { payDate: '2025-12-02', amount: 32442 });
+  eq('新形式のメール本文を読む（改行・カンマ区切り）', C.parseTfBill('次回のお支払い予定金額をご案内いたします。\n\nお支払い日\n2027年1月4日\n\nお支払い予定金額\n43,387円\n\nご利用カード'), { payDate: '2027-01-04', amount: 43387 });
+  eq('金額のないメールは読まない', C.parseTfBill('【ENEOSカード】次回のお支払い日は12月2日です'), null);
+  const bS = { ledgerStartMonth: '2026-12', monthStartDay: 15 };
+  const bill = C.billRecord({ card: 'tf', payDate: '2027-01-04', amount: 43387, mailDate: '2026-12-13T11:37:00+09:00', msgId: 'a' }, bS);
+  eq('1月4日払いは12月の会計月', [bill.key, bill.month], ['tf-2027-01-04', '2026-12']);
+  eq('形の違うファイルは取り込まない', [C.billRecord({ card: 'x', payDate: '2027-01-04', amount: 1 }, bS), C.billRecord({ card: 'tf', payDate: '1/4', amount: 1 }, bS), C.billRecord({ card: 'tf', payDate: '2027-01-04', amount: -5 }, bS)], [null, null, null]);
+  const newer = { ...bill, amount: 44000, mailDate: '2026-12-20T09:00:00+09:00' };
+  eq('同じ支払日は新しいメールの値', C.mergeBills([newer], [bill]).map((b) => b.amount), [44000]);
+  const be1 = C.billEntries(bill, [], bS);
+  eq('クレカ（TF）の支出として記録（給与口座）', be1.upsert.map((e) => [e.type, e.category, e.account, e.amount, e.date, e.month, e.billKey]), [['expense', 'クレカ（TF）', 'salary', -43387, '2027-01-04', '2026-12', 'tf-2027-01-04']]);
+  eq('同じ請求は二重に入れない', C.billEntries(bill, be1.upsert, bS).upsert.length, 0);
+  const be2 = C.billEntries(newer, be1.upsert, bS);
+  eq('金額が変わったら同じ記録を直す', [be2.upsert[0].id === be1.upsert[0].id, be2.upsert[0].amount], [true, -44000]);
+  const manTF = C.makeEntries({ type: 'expense', amount: 40000, date: '2027-01-04', account: 'salary', category: 'クレカ（TF）' }, bS);
+  const be3 = C.billEntries(bill, manTF, bS);
+  eq('手入力のTFはメールの値に直す（同じ記録）', [be3.upsert.length, be3.upsert[0].id === manTF[0].id, be3.upsert[0].amount], [1, true, -43387]);
+  eq('Excelの期間は記録しない', C.billEntries(C.billRecord({ card: 'tf', payDate: '2026-12-02', amount: 30000 }, bS), [], bS).upsert.length, 0);
+  eq('請求0円は記録しない', C.billEntries({ ...bill, amount: 0 }, [], bS).upsert.length, 0);
 }
 
 // ---------- 照合 ----------

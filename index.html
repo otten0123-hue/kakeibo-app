@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
   <title>家計簿</title>
 </head>
 <body>
@@ -168,6 +168,12 @@
           <button id="s-slip-forget" type="button" class="secondary full" hidden>この端末に記憶した明細のパスワードを消す</button>
         </section>
         <section class="card">
+          <h2>クレカの請求額</h2>
+          <p class="sub">トヨタファイナンス（ENEOSカード）の「お支払い予定金額のご案内」メールから、支払日と金額を読んで「クレカ（TF）」に記録します。</p>
+          <p class="sub" id="s-bill-info"></p>
+          <ul id="s-bill-log" class="plain"></ul>
+        </section>
+        <section class="card">
           <h2>色の見方</h2>
           <div class="kv"><span>確定した金額・プラス</span><span class="num">黒</span></div>
           <div class="kv"><span>マイナス・赤字・見立てより多い</span><span class="num ng">赤</span></div>
@@ -302,6 +308,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=11"></script>
+  <script type="module" src="js/app.js?v=12"></script>
 </body>
 </html>

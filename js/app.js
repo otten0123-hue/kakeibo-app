@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定・プラス／赤＝マイナス・赤字／青＝見立て・予定・未記録（未確定）
-import * as C from './calc.js?v=11';
-import * as D from './drive.js?v=11';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips } from './store.js?v=11';
-import * as P from './payslip.js?v=11';
+import * as C from './calc.js?v=12';
+import * as D from './drive.js?v=12';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=12';
+import * as P from './payslip.js?v=12';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -159,6 +159,12 @@ async function reload() {
   ui.inYear = ui.inYear || thisMonth().slice(0, 4);
   renderAll();
   setView(ui.view);
+  try {
+    if (await importBills()) renderAll();
+  } catch (e) {
+    billLog.push([`クレカの請求額の取り込みに失敗しました: ${e.message}`, 'error']);
+    renderSettings();
+  }
 }
 
 function handleError(e) {
@@ -267,6 +273,7 @@ function renderLivingItems(m, cur, start) {
   let tp = 0;
   let tr = 0;
   let group = null;
+  const bills = billsOf(m);
   for (const it of items) {
     if (it.group !== group) {
       group = it.group;
@@ -283,6 +290,11 @@ function renderLivingItems(m, cur, start) {
       if (price && it.source !== 'month' && it.source !== 'routine') subs.push(`${C.yen(price)}円×${(s.tobacco && s.tobacco.packsPerDay) || 1}箱×${C.daysInAccountingMonth(m)}日`);
     }
     if (it.source === 'month') subs.push('この月だけ');
+    const billCat = it.cats.find((c) => c in bills);
+    if (billCat) {
+      if (!legacyMonth) subs.push(state.ledger.some((e) => e.month === m && e.category === billCat && e.billKey) ? 'メールの請求額' : `メールでは ${C.yen(bills[billCat])}`);
+      else if (raw !== bills[billCat]) subs.push(`メールでは ${C.yen(bills[billCat])}`);
+    }
     const name = h('span', {}, it.name, subs.length ? h('div', { class: 'sub' }, subs.join('　')) : null);
     if (legacyMonth) {
       rows.push(row('', name, tn(raw == null ? '' : C.yen(raw))));
@@ -1175,6 +1187,54 @@ async function deleteEntry() {
 }
 
 // =====================================================================
+// クレカの請求額（Gmail → GAS → inbox/bill/）。パスワードは要らないので、開いたときに自動で取り込む
+// =====================================================================
+const billLog = [];
+async function importBills() {
+  const files = [...state.billInbox];
+  if (!files.length) return false;
+  const recs = [];
+  const done = [];
+  for (const f of files) {
+    try {
+      const b = C.billRecord(await D.readJson(f.id), state.settings);
+      if (b) { recs.push(b); done.push(f); } else billLog.push([`${f.name}: 形が違うので取り込みませんでした`, 'error']);
+    } catch (e) {
+      billLog.push([`${f.name}: ${e.message}`, 'error']);
+    }
+  }
+  if (recs.length) {
+    await saveBills(recs);
+    // 同じ支払日のメールが複数あれば、保存した（新しいメールの）値で記録する
+    const stored = new Map(state.bills.bills.map((b) => [b.key, b]));
+    const upsert = [];
+    let ledger = [...state.ledger];
+    for (const key of new Set(recs.map((b) => b.key))) {
+      const b = stored.get(key);
+      const r = C.billEntries(b, ledger, state.settings);
+      upsert.push(...r.upsert);
+      ledger = ledger.filter((e) => !r.upsert.some((u) => u.id === e.id)).concat(r.upsert);
+      if (r.upsert.length) billLog.push([`${monthLabel(b.month)} ${C.BILL_CARDS[b.card].category} ${C.yen(b.amount)}円: ${r.note}`, 'ok']);
+    }
+    if (upsert.length) await saveEntries({ upsert });
+  }
+  for (const f of done) await D.trash(f.id);
+  state.billInbox = state.billInbox.filter((x) => !done.includes(x));
+  return recs.length > 0;
+}
+
+// その月のメールの請求額（カードの項目ごと）
+function billsOf(month) {
+  const out = {};
+  for (const b of (state.bills && state.bills.bills) || []) {
+    if (b.month !== month) continue;
+    const cat = C.BILL_CARDS[b.card].category;
+    out[cat] = (out[cat] || 0) + b.amount;
+  }
+  return out;
+}
+
+// =====================================================================
 // 給与明細の取り込み（段階2）
 // =====================================================================
 // パスワードはコードにもドライブにも置かない。入力したものを、選んだときだけこの端末（ブラウザ）に記憶する
@@ -1361,6 +1421,11 @@ function renderSettings() {
   const slips = (state.payslips && state.payslips.slips) || [];
   $('s-slip-info').textContent = slips.length ? `取り込んだ明細 ${slips.length}件（${monthLabel(slips[0].payMonth)}〜${monthLabel(slips[slips.length - 1].payMonth)}）。Gmailから届いた分は、給料の画面で取り込みます。` : 'まだ明細はありません。Gmailから届いた分は、給料の画面で取り込みます。';
   $('s-slip-forget').hidden = !savedPassword();
+  const bl = (state.bills && state.bills.bills) || [];
+  $('s-bill-info').textContent = bl.length
+    ? `メールから読んだ請求額 ${bl.length}件（${monthLabel(bl[0].month)}〜${monthLabel(bl[bl.length - 1].month)}の会計月）。毎日19時台にGmailを見て、アプリを開いたときに自動で記録します。`
+    : 'まだ請求額はありません。毎日19時台にGmailを見て、アプリを開いたときに自動で記録します。';
+  fill($('s-bill-log'), billLog.map(([t, cls]) => h('li', { class: cls || '' }, t)));
   $('s-files').textContent = `記録 ${state.ledger.length}件／Excel移行 ${state.legacy.months.length}か月／予定 ${(state.plans && state.plans.months.length) || 0}か月／アプリでの記録は${monthLabel(ledgerStart())}分から`;
 }
 

@@ -1022,3 +1022,72 @@ export function applyPayslips(months, payslips, start = '9999-12') {
     s.slips = list;
   }
 }
+
+// =====================================================================
+// クレカの請求額（Gmail）
+//   GAS（gas/bills_gmail.gs）が「お支払い予定金額のご案内」メールから支払日と金額を読み、inbox/bill/ に置く。
+//   アプリは data/bills.json に残し、アプリで記録する月は「クレカ（TF）」の支出として記録する。
+// =====================================================================
+export const BILL_CARDS = { tf: { name: 'トヨタファイナンス', category: 'クレカ（TF）', account: 'salary' } };
+
+// メール本文から支払日と金額を読む（GAS にも同じ関数がある）
+//   旧: 「お支払い日：2025年12月2日 お支払い予定金額：32442円」 新: 「お支払い日 2027年1月4日 お支払い予定金額 43,387円」
+export function parseTfBill(text) {
+  const t = String(text || '').replace(/[\s\u3000]+/g, ' ');
+  const m = t.match(/お支払い日 ?[：:]? ?(\d{4})年 ?(\d{1,2})月 ?(\d{1,2})日.{0,80}?お支払い予定金額 ?[：:]? ?([\d,，]+) ?円/);
+  if (!m) return null;
+  const amount = Number(m[4].replace(/[,，]/g, ''));
+  if (!Number.isInteger(amount)) return null;
+  return { payDate: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, amount };
+}
+
+// inbox のファイルの中身 → bills.json の1件（形が違うものは null）
+export function billRecord(raw, settings) {
+  if (!raw || !BILL_CARDS[raw.card]) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.payDate || '')) return null;
+  if (!Number.isInteger(raw.amount) || raw.amount < 0 || raw.amount > 10000000) return null;
+  return {
+    key: `${raw.card}-${raw.payDate}`,
+    card: raw.card,
+    payDate: raw.payDate,
+    month: accountingMonth(raw.payDate, (settings && settings.monthStartDay) || 15),
+    amount: raw.amount,
+    mailDate: raw.mailDate || '',
+    msgId: raw.msgId || '',
+  };
+}
+
+// 同じ支払日の請求が2通あれば、新しいメールの値を使う
+export function mergeBills(old, add) {
+  const by = new Map((old || []).map((b) => [b.key, b]));
+  for (const b of add) {
+    const o = by.get(b.key);
+    if (!o || (b.mailDate || '') >= (o.mailDate || '')) by.set(b.key, b);
+  }
+  return [...by.values()].sort((a, b) => a.payDate.localeCompare(b.payDate) || a.card.localeCompare(b.card));
+}
+
+// 請求額 → 取引（アプリで記録する月だけ）
+export function billEntries(bill, ledger, settings, now = new Date()) {
+  const start = (settings && settings.ledgerStartMonth) || '9999-12';
+  if (bill.month < start) return { upsert: [], note: 'Excelの期間（記録しない）' };
+  const card = BILL_CARDS[bill.card];
+  const list = (ledger || []).filter((e) => e.type === 'expense' && e.category === card.category && e.month === bill.month);
+  const same = list.find((e) => e.billKey === bill.key);
+  if (same) {
+    if (-same.amount === bill.amount || bill.amount <= 0) return { upsert: [], note: '記録済み' };
+    return { upsert: [{ ...same, amount: -bill.amount, updatedAt: isoLocal(now) }], note: `${yen(-same.amount)} を新しいメールの ${yen(bill.amount)} に直した` };
+  }
+  if (bill.amount <= 0) return { upsert: [], note: '請求なし' };
+  const manual = list.find((e) => !e.billKey);
+  if (manual) {
+    return {
+      upsert: [{ ...manual, amount: -bill.amount, billKey: bill.key, updatedAt: isoLocal(now) }],
+      note: -manual.amount === bill.amount ? '手入力の記録にメールをつないだ' : `手入力の ${yen(-manual.amount)} をメールの ${yen(bill.amount)} に直した`,
+    };
+  }
+  const [, m, d] = bill.payDate.split('-').map(Number);
+  const [e] = makeEntries({ type: 'expense', amount: bill.amount, date: bill.payDate, month: bill.month, account: card.account, category: card.category, memo: `${m}月${d}日払い（メール）`, source: 'gmail' }, settings, now);
+  e.billKey = bill.key;
+  return { upsert: [e], note: '記録した' };
+}

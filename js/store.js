@@ -1,6 +1,6 @@
 // ドライブ上のデータ（正本）の読み込みと保存。端末には保存しない（画面を開いている間だけメモリに持つ）。
-import * as D from './drive.js?v=11';
-import { ledgerYear } from './calc.js?v=11';
+import * as D from './drive.js?v=12';
+import { ledgerYear, mergeBills } from './calc.js?v=12';
 
 const CFG = window.KAKEIBO_CONFIG || {};
 
@@ -14,6 +14,8 @@ export const state = {
   inboxCount: 0,
   payslips: null, // data/payslips.json（給与明細から読んだ値）
   payslipInbox: [], // inbox/payslip/ の明細PDF（Gmailから届いたもの）
+  bills: null, // data/bills.json（クレカの請求額）
+  billInbox: [], // inbox/bill/ の請求額（Gmailから届いたもの。GASが置く）
   shared: false,
 };
 
@@ -23,29 +25,34 @@ export async function load() {
   state.folders = { root, data, config, inbox };
 
   const payslipIn = await D.ensureFolder(inbox, 'payslip');
+  const billIn = await D.ensureFolder(inbox, 'bill');
   state.folders.payslipInbox = payslipIn;
-  const [meta, dataFiles, configFiles, inboxFiles, payslipFiles] = await Promise.all([
+  state.folders.billInbox = billIn;
+  const [meta, dataFiles, configFiles, inboxFiles, payslipFiles, billFiles] = await Promise.all([
     D.getMeta(root, 'shared'),
     D.listChildren(data),
     D.listChildren(config),
     D.listChildren(inbox),
     D.listChildren(payslipIn),
+    D.listChildren(billIn),
   ]);
   state.shared = !!meta.shared;
   state.inboxCount = inboxFiles.filter((f) => f.mimeType !== D.FOLDER_MIME).length;
   state.payslipInbox = payslipFiles.filter((f) => /\.pdf$/i.test(f.name));
+  state.billInbox = billFiles.filter((f) => /\.json$/i.test(f.name));
   state.files = {};
   for (const f of [...dataFiles, ...configFiles]) state.files[f.name] = f.id;
 
   const read = (name) => (state.files[name] ? D.readJson(state.files[name]) : Promise.resolve(null));
   const ledgerNames = Object.keys(state.files).filter((n) => /^ledger-\d{4}\.json$/.test(n)).sort();
-  const [settings, legacy, plans, payslips, ...ledgers] = await Promise.all([
-    read('settings.json'), read('legacy-monthly.json'), read('plans.json'), read('payslips.json'), ...ledgerNames.map(read),
+  const [settings, legacy, plans, payslips, bills, ...ledgers] = await Promise.all([
+    read('settings.json'), read('legacy-monthly.json'), read('plans.json'), read('payslips.json'), read('bills.json'), ...ledgerNames.map(read),
   ]);
   state.settings = settings;
   state.legacy = legacy;
   state.plans = plans;
   state.payslips = payslips || { version: 1, slips: [] };
+  state.bills = bills || { version: 1, bills: [] };
   state.ledger = ledgers.flatMap((l) => (l && l.entries) || []);
   return state;
 }
@@ -108,4 +115,14 @@ export async function savePayslips(slips) {
   latest.updatedAt = new Date().toISOString();
   state.files['payslips.json'] = await D.writeJson(state.folders.data, 'payslips.json', latest, id);
   state.payslips = latest;
+}
+
+// クレカの請求額を保存する（保存直前にドライブの最新を読み直して、同じ支払日は新しいメールの値にする）
+export async function saveBills(bills) {
+  const id = state.files['bills.json'];
+  const latest = id ? await D.readJson(id) : { version: 1, bills: [] };
+  latest.bills = mergeBills(latest.bills, bills);
+  latest.updatedAt = new Date().toISOString();
+  state.files['bills.json'] = await D.writeJson(state.folders.data, 'bills.json', latest, id);
+  state.bills = latest;
 }
