@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=21';
-import * as PS from './payslip.js?v=21';
+import * as C from './calc.js?v=22';
+import * as PS from './payslip.js?v=22';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -44,6 +44,17 @@ function unitTests() {
     eq("手入力の項目で見立てを入れた", C.fixedStatus({ result: 0, plan: 30000, hand: true, userSet: true, due: "2027-01-12", today: t }), { status: "plan", amount: 30000 });
     const so = C.savingsOut({ settings: { savings: {} }, plans: { months: [{ month: "2026-12", aeon: { deposit: 110000, items: [{ amount: 200000, memo: "賞与" }, { amount: -124000, memo: "ふるさと納税" }] }, ufj: { deposit: 35000 } }] } }, "2026-12", (acc) => ({ aeon: 110000, ufj: 35000 })[acc]);
     eq("貯金へ回す額（月々＋賞与。取り崩しは入れない）", so.reduce((a, x) => a + x.amount, 0), 345000);
+    const fb = (acc) => ({ aeon: 110000, ufj: 35000 })[acc];
+    eq("賞与の月（6月）はイオンに20万を上乗せ", C.depositAmount({ savings: {} }, "aeon", "2027-06", fb), 310000);
+    eq("ふだんの月はイオン11万", C.depositAmount({ savings: {} }, "aeon", "2027-01", fb), 110000);
+    eq("UFJは賞与の月も3.5万", C.depositAmount({ savings: {} }, "ufj", "2026-12", fb), 35000);
+    eq("この月だけの額を入れた月はその額", C.depositAmount({ savings: { months: { "2026-12": { aeon: 150000 } } } }, "aeon", "2026-12", fb), 150000);
+    eq("タバコの初期値＝520円×31日（12/15〜1/14）", C.frameDefault("tobacco", {}, "2026-12"), 16120);
+    eq("猫様の生活費の初期値", C.frameDefault("cat", {}, "2026-12"), 30000);
+    eq("食費の初期値", C.frameDefault("food", {}, "2026-12"), 25000);
+    eq("今月だけ外した項目", [C.isHidden({ living: { hidden: { food: [{ from: "2026-12", to: "2026-12" }] } } }, "food", "2026-12"), C.isHidden({ living: { hidden: { food: [{ from: "2026-12", to: "2026-12" }] } } }, "food", "2027-01")], [true, false]);
+    const lp = C.livingPlan({ settings: { ledgerStartMonth: "2026-12", tobacco: { prices: [{ from: "2026-12", price: 520 }], packsPerDay: 1 } }, plans: { months: [] }, history: [] }, "2026-12");
+    eq("生活費枠の初期値が見立てになる", ["cat", "food", "tobacco"].map((k) => lp.find((x) => x.key === k).amount), [30000, 25000, 16120]);
   }
   {
     const d = C.slipDeductions([
@@ -129,7 +140,7 @@ function unitTests() {
   eq('予定がない項目は予測を見立てにして、印なし', [w(ol[1]).source, w(ol[1]).over], ['forecast', false]);
   eq('暫定予算はタバコ・小遣い・猫・食費に分ける', ['tobacco', 'pocket', 'cat', 'food'].map((k) => ol[0].items.find((x) => x.key === k).amount), [10000, 20000, 5000, 25000]);
   eq('予定に暫定予算がない月は、近い月の内訳', ol[1].items.find((x) => x.key === 'food').amount, 25000);
-  eq('表の順: 必ず払うもの → その他 → やりくり', C.LIVING_ITEMS.map((i) => i.name).join(','), '住宅ローン,水道,ガス・電気,クレカ（TF）,クレカ（UF）,クレカ（OKB）,髪・整体,猫ご飯,食費,タバコ,小遣い');
+  eq('表の順: 必ず払うもの → その他 → やりくり', C.LIVING_ITEMS.map((i) => i.name).join(','), '住宅ローン,水道,ガス・電気,クレカ（TF）,クレカ（UF）,クレカ（OKB）,髪・整体,猫様の生活費,食費,タバコ,小遣い');
 
   line('<h2>生活費の見立て（この月だけ・毎月）</h2>');
   const lvS = {
@@ -165,7 +176,7 @@ function unitTests() {
   line('<h2>貯蓄</h2>');
   const T = [{ month: '2025-12', kind: 'legacy', total: 1000000 }, { month: '2026-12', kind: 'planned', total: 2300000 }];
   const sp = C.savingsProgress({ months: T, settings: { savings: { annualTarget: 1200000 } } }, '2026-06', 1500000);
-  eq('今年の増加・6月分までの目標・差', [sp.increase, sp.expected, sp.ahead], [500000, 600000, -100000]);
+  eq('今年の増加・6月分までの目標・差（6月は賞与の上乗せ20万を含む）', [sp.increase, sp.expected, sp.ahead], [500000, 800000, -300000]);
   eq('予定どおりの年末', [sp.yearEndPlanTotal, sp.yearEndPlanIncrease], [2300000, 1300000]);
   eq('利回り0%: 月1,000円×12か月', C.projectTotal(0, 1000, 0, 12), 12000);
   eq('利回り年12%: 1か月で1%', C.projectTotal(100000, 0, 12, 1), 101000);
@@ -211,8 +222,8 @@ function unitTests() {
 
   line('<h2>月々の積立と年間目標</h2>');
   const ms = { savings: { monthly: [{ from: '2026-01', amount: 110000 }, { from: '2026-07', amount: 120000 }] } };
-  eq('7月から12万に引き上げ', [C.monthlySaving(ms, '2026-06'), C.monthlySaving(ms, '2026-07')], [110000, 120000]);
-  eq('年間目標 = 11万×6 + 12万×6', C.yearTarget(ms, '2026'), 1380000);
+  eq('7月から12万に引き上げ（6月は賞与の上乗せで31万）', [C.monthlySaving(ms, '2026-06'), C.monthlySaving(ms, '2026-07')], [310000, 120000]);
+  eq('年間目標 = 11万×6 + 12万×6 + 賞与の上乗せ20万×2', C.yearTarget(ms, '2026'), 1780000);
   eq('3月分までの目標', C.targetToDate(ms, '2026-03'), 330000);
   eq('未設定なら予定の額', C.monthlySaving({ savings: {} }, '2026-03', 110000), 110000);
 
@@ -244,9 +255,9 @@ function unitTests() {
   const lg = { months: [{ month: '2026-10', aeon: { deposit: 100000 } }] };
   const dep = C.makeDeposit({ account: 'aeon', forMonth: '2026-11', amount: 100000, date: '2026-12-20', settings: svS });
   const pd = C.pendingDeposits({ settings: svS, ledger: [dep], legacy: lg }, '2026-12', fb);
-  eq('未入金（11月分のイオンは入金済み）', pd.map((p) => `${p.month}:${p.account}:${p.amount}`).join(','), '2026-10:aeon:100000,2026-11:ufj:30000,2026-12:aeon:100000');
+  eq('未入金（11月分のイオンは入金済み。12月は賞与の上乗せ込み）', pd.map((p) => `${p.month}:${p.account}:${p.amount}`).join(','), '2026-10:aeon:100000,2026-11:ufj:30000,2026-12:aeon:300000');
   const sb = C.savingBalances({ settings: { ...svS, accounts: [{ id: 'aeon', inTotal: true }, { id: 'ufj', inTotal: true }] }, ledger: [dep], legacy: lg }, '2026-12', fb);
-  eq('実際の残高と見込み（イオン）', [sb.actual.aeon, sb.pending.aeon, sb.book.aeon], [100000, 200000, 300000]);
+  eq('実際の残高と見込み（イオン）', [sb.actual.aeon, sb.pending.aeon, sb.book.aeon], [100000, 400000, 500000]);
   const mvS = { ledgerStartMonth: '2026-12', accounts: ['aeon', 'ufj', 'rakuten'].map((id) => ({ id, inTotal: true })) };
   const mvL = { months: [
     { month: '2026-02', rakuten: { deposit1: 300 }, aeon: { items: [{ amount: -300, memo: '楽天へ' }] } },

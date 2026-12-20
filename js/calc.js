@@ -375,7 +375,7 @@ export const LIVING_ITEMS = [
   { key: 'cardUF', name: 'クレカ（UF）', cats: ['クレカ（UF）'], col: 'cardUF', group: 'fixed' },
   { key: 'cardOKB', name: 'クレカ（OKB）', cats: ['クレカ（OKB）'], col: 'cardOKB', group: 'fixed' },
   { key: 'hairBody', name: '髪・整体', cats: ['髪・整体'], col: 'hairBody', group: 'other', renamable: true },
-  { key: 'cat', name: '猫ご飯', cats: ['猫'], budget: '猫', group: 'budget' },
+  { key: 'cat', name: '猫様の生活費', cats: ['猫'], budget: '猫', group: 'budget' },
   { key: 'food', name: '食費', cats: ['食費'], budget: '食費', group: 'budget' },
   { key: 'tobacco', name: 'タバコ', cats: ['タバコ'], budget: 'タバコ', group: 'budget' },
   { key: 'pocket', name: '小遣い', cats: ['小遣い'], budget: '小遣い', group: 'budget' },
@@ -446,7 +446,7 @@ export function valueFrom(list, month) {
   return v;
 }
 
-const SOURCE_LABEL = { month: 'この月だけの見立て', routine: '毎月の見立て', excel: 'Excelの予定', budget: '暫定予算の内訳' };
+const SOURCE_LABEL = { month: 'この月だけの見立て', routine: '毎月の見立て', default: '基本の額', excel: 'Excelの予定', budget: '暫定予算の内訳' };
 
 // 見立て（その月の予定額）。優先: この月だけ > 毎月（開始月から）> Excelの予定 > 暫定予算の内訳 > 過去の実績からの予測
 //   隔月の項目（水道）は、払わない月は見立てなし
@@ -463,6 +463,7 @@ export function livingPlan({ settings, plans, history }, month) {
     const near = withB.filter((r) => r.month <= month).pop() || withB[0];
     if (near) budgetFb = planItems({ budget: near.budget, month }, settings);
   }
+  const useDefault = month >= ((settings && settings.ledgerStartMonth) || '9999-12');
   const fc = forecastMonth(history, month);
   return livingItemDefs(settings, month).map((it) => {
     const cycle = it.custom ? null : billingCycle(history, it.key, month);
@@ -473,6 +474,7 @@ export function livingPlan({ settings, plans, history }, month) {
     if (once[it.key] != null) { amount = once[it.key]; source = 'month'; }
     else if (off) { amount = null; source = null; }
     else if (routine != null) { amount = routine; source = 'routine'; }
+    else if (useDefault && frameDefault(it.key, settings, month) != null) { amount = frameDefault(it.key, settings, month); source = 'default'; }
     else if (excel[it.key] != null) { amount = excel[it.key]; source = 'excel'; }
     else if (budgetFb[it.key] != null) { amount = budgetFb[it.key]; source = 'budget'; }
     else if (fc[it.key] && fc[it.key].amount != null) { amount = fc[it.key].amount; source = 'forecast'; }
@@ -702,7 +704,7 @@ export function monthlySaving(settings, month, fallback = null) {
   let t = 0;
   let any = false;
   for (const r of ROUTINE_ACCOUNTS) {
-    const a = routineAmount(settings, r.account, month, fallback);
+    const a = depositAmount(settings, r.account, month, fallback);
     if (a != null) { t += a; any = true; }
   }
   return any ? t : null;
@@ -740,7 +742,7 @@ export function pendingDeposits({ settings, ledger, legacy }, month, fallback = 
   }
   for (let m = start; m <= month; m = addMonths(m, 1)) {
     for (const r of ROUTINE_ACCOUNTS) {
-      const a = routineAmount(settings, r.account, m, fallback);
+      const a = depositAmount(settings, r.account, m, fallback);
       if (a > 0 && !done.has(`${r.account}|${m}`)) out.push({ month: m, account: r.account, amount: a, name: r.name, legacy: false });
     }
   }
@@ -1135,8 +1137,8 @@ export const FIXED_ITEMS = [
   { key: 'gasElec', day: 10, next: true, rule: '翌10日', fetch: 'mail-image' },
   { key: 'water', day: null, next: false, rule: '', hand: true },
   { key: 'cardTF', day: 2, next: true, rule: '翌2日・メールの請求額', fetch: 'mail' },
-  { key: 'cardUF', day: 12, next: true, rule: '翌12日', hand: true },
   { key: 'cardOKB', day: 12, next: true, rule: '翌12日', hand: true },
+  { key: 'cardUF', day: 12, next: true, rule: '翌12日', hand: true },
 ];
 
 // その月（会計月）の支払日。day がない項目は null
@@ -1158,17 +1160,46 @@ export function fixedStatus({ result, plan, off, hand, userSet, due, today }) {
 }
 
 // その月に貯金へ回す額（月々の貯金＋Excelの予定にある臨時の入金。例: 賞与→イオン）
-export function savingsOut({ settings, plans }, month, fallback = null) {
+export function savingsOut({ settings }, month, fallback = null) {
   const out = [];
   for (const r of ROUTINE_ACCOUNTS) {
-    const a = routineAmount(settings, r.account, month, fallback);
-    if (a) out.push({ account: r.account, name: r.name, amount: a });
-  }
-  const rec = ((plans && plans.months) || []).find((x) => x.month === month);
-  for (const acc of ['aeon', 'ufj']) {
-    for (const it of (rec && rec[acc] && rec[acc].items) || []) {
-      if (it.amount > 0) out.push({ account: acc, name: it.memo || '臨時', amount: it.amount, extra: true });
-    }
+    const a = depositAmount(settings, r.account, month, fallback);
+    if (a) out.push({ account: r.account, name: r.name, amount: a, extra: bonusExtra(settings, r.account, month) });
   }
   return out;
+}
+
+// ---------- 生活費枠の初期値（2026-12-20 決定） ----------
+// 猫様の生活費 30,000／食費 25,000／タバコ＝1箱の値段（なければ520円）×1日の箱数×その月の日数（15日〜翌14日）
+// アプリで記録している月（ledgerStartMonth から）だけに使う。Excelの頃の月はExcelの値のまま
+export const FRAME_DEFAULTS = { cat: 30000, food: 25000, tobacco: 'tobacco' };
+export function frameDefault(key, settings, month) {
+  const d = FRAME_DEFAULTS[key];
+  if (d == null) return null;
+  if (d !== 'tobacco') return d;
+  const price = tobaccoPrice(settings, month) || 520;
+  const packs = (settings && settings.tobacco && settings.tobacco.packsPerDay) || 1;
+  return Math.round(price * packs * daysInAccountingMonth(month));
+}
+
+// 生活費枠から外した項目（settings.living.hidden[key] = [{ from, to }]、to が null ならその月からずっと）
+export function isHidden(settings, key, month) {
+  const list = (settings && settings.living && settings.living.hidden && settings.living.hidden[key]) || [];
+  return list.some((h) => h.from <= month && (!h.to || h.to >= month));
+}
+
+// ---------- 貯金: 定例＋賞与の月の上乗せ（2026-12-20 決定） ----------
+// 定期貯金（イオン）は毎月11万＋賞与の月（6月・12月）に20万。settings.savings.bonusExtra で変えられる
+export const BONUS_EXTRA = { account: 'aeon', amount: 200000, months: [6, 12] };
+export function bonusExtra(settings, account, month) {
+  const b = (settings && settings.savings && settings.savings.bonusExtra) || BONUS_EXTRA;
+  return b.account === account && b.months.includes(Number(month.slice(5))) ? b.amount : 0;
+}
+// その月に口座へ入れる額。「この月だけ」の額を入れた月はその額（上乗せ込みとみなす）
+export function depositAmount(settings, account, month, fallback = null) {
+  const once = settings && settings.savings && settings.savings.months && settings.savings.months[month];
+  if (once && once[account] != null) return once[account];
+  const base = routineAmount(settings, account, month, fallback);
+  if (base == null) return null;
+  return base + bonusExtra(settings, account, month);
 }
