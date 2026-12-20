@@ -590,3 +590,18 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
 .tbl.hxw .tr.hx { grid-template-columns: minmax(0, 1fr) 4.9em 5.1em 4.6em; gap: 3px; font-size: 13px; }
 .tbl.hxw .tr.hx > span:first-child { white-space: nowrap; }
 .hx .abcd { margin-right: 4px; }
+
+/* ===== PC（横に広い画面、1000px以上）: 左に上の表、右に下の表。スマホはそのまま ===== */
+@media (min-width: 1000px) {
+  main { max-width: 1280px; padding-left: 24px; padding-right: 24px; }
+  .view:not([hidden]):has(> .top .card) { display: grid; grid-template-columns: minmax(380px, 440px) minmax(0, 1fr); column-gap: 24px; align-items: start; }
+  .view:has(> .top .card) > .top { grid-column: 1; grid-row: 1 / span 30; position: sticky; top: 0; margin: 0; padding: 10px 0 12px; max-height: 100vh; overflow-y: auto; }
+  .view:has(> .top .card) > :not(.top) { grid-column: 2; }
+  .view:has(> .top .card) > .top + * { margin-top: 10px; }
+  /* 上の表がない画面（設定）は、カードを左右2列に流す */
+  .view:not([hidden]):not(:has(> .top .card)) { display: block; column-count: 2; column-gap: 24px; }
+  .view:not(:has(> .top .card)) > .top { column-span: all; margin: 0; }
+  .view:not(:has(> .top .card)) > .card { margin-top: 0; margin-bottom: 14px; break-inside: avoid; }
+  /* 下のタブは真ん中に寄せる */
+  nav.tabs { grid-template-columns: repeat(4, 160px); justify-content: center; }
+}
