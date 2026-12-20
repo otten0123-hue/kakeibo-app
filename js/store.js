@@ -1,6 +1,6 @@
 // ドライブ上のデータ（正本）の読み込みと保存。端末には保存しない（画面を開いている間だけメモリに持つ）。
-import * as D from './drive.js?v=47';
-import { ledgerYear, mergeBills } from './calc.js?v=47';
+import * as D from './drive.js?v=48';
+import { ledgerYear, mergeBills } from './calc.js?v=48';
 
 const CFG = window.KAKEIBO_CONFIG || {};
 
@@ -125,4 +125,28 @@ export async function saveBills(bills) {
   latest.updatedAt = new Date().toISOString();
   state.files['bills.json'] = await D.writeJson(state.folders.data, 'bills.json', latest, id);
   state.bills = latest;
+}
+
+// Excelから移した月（legacy-monthly.json）の1件を直す。idx は 'deposit'（定期貯金）か items の番号
+//   保存の前に、その日の最初の1回だけ backup/ に直す前のファイルを控える
+export async function saveLegacyItem(month, account, idx, { amount, memo }) {
+  const id = state.files['legacy-monthly.json'];
+  const latest = await D.readJson(id);
+  const rec = (latest.months || []).find((m) => m.month === month);
+  if (!rec || !rec[account]) throw new Error('この月の記録が見つかりません');
+  const d = new Date();
+  const day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const bk = await D.ensureFolder(state.folders.root, 'backup');
+  const bkName = `legacy-monthly.backup-${day}.json`;
+  if (!(await D.findChild(bk, bkName))) await D.writeJson(bk, bkName, latest);
+  if (idx === 'deposit') rec[account].deposit = amount;
+  else {
+    const it = (rec[account].items || [])[idx];
+    if (!it) throw new Error('この項目が見つかりません');
+    it.amount = amount;
+    it.memo = memo;
+  }
+  latest.updatedAt = new Date().toISOString();
+  state.files['legacy-monthly.json'] = await D.writeJson(state.folders.data, 'legacy-monthly.json', latest, id);
+  state.legacy = latest;
 }

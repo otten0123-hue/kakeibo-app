@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=47';
-import * as D from './drive.js?v=47';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=47';
-import * as P from './payslip.js?v=47';
-import * as XL from './xlsx.js?v=47';
+import * as C from './calc.js?v=48';
+import * as D from './drive.js?v=48';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem } from './store.js?v=48';
+import * as P from './payslip.js?v=48';
+import * as XL from './xlsx.js?v=48';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1272,19 +1272,72 @@ function renderSaving() {
   if (ui.view === 'bank') renderBank();
 }
 
-// 年ごとの貯金: Excelの各年の「合計」の行と同じ値（イオン年間貯金額・UFJ定期貯金・UFJ支出）。新しい年が上
+// 貯蓄管理（イオン銀行）: 年を選び、月ごとに縦に出し入れを並べる（Excelのイオンの部分）。最後に年間貯金額＋楽天証券へ＝今年の貯金
+function aeonYearOf(y) {
+  return C.aeonYear({ months: cache.months, legacy: state.legacy, ledger: state.ledger, moves: cache.moves, settings: state.settings }, y);
+}
 function renderSavingYears() {
-  const cur = thisMonth().slice(0, 4);
-  const rows = C.savingsByYear(cache.months, cur);
-  // 貯金の記録がまだない古い年（すべて0円）は出さない
-  while (rows.length > 1 && !rows[rows.length - 1].aeon && !rows[rows.length - 1].ufjDep && !rows[rows.length - 1].ufjOut) rows.pop();
-  const cell = (v) => tn(C.yen(v), v < 0 ? 'ng' : '');
-  const out = [row('th', td('年'), tn('イオン 年間貯金額'), tn('UFJ 定期貯金'), tn('UFJ 支出'))];
-  for (const r of rows) {
-    const label = r.year === Number(cur) ? h('span', {}, `${r.year}`, h('span', { class: 'sub lsub' }, '今年（ここまで）')) : `${r.year}`;
-    out.push(row('', td(label), cell(r.aeon), cell(r.ufjDep), cell(r.ufjOut)));
+  const cur = Number(thisMonth().slice(0, 4));
+  const years = [];
+  for (let y = cur; y >= Number(firstDataMonth().slice(0, 4)); y--) years.push(aeonYearOf(y));
+  while (years.length > 1 && !years[years.length - 1].rows.some((r) => r.lines.length)) years.pop();
+  if (!svUi.ayYear || !years.some((x) => x.year === svUi.ayYear)) svUi.ayYear = cur;
+  const ay = years.find((x) => x.year === svUi.ayYear);
+  $('ay-years').replaceChildren(...years.map((x) => {
+    const b = h('button', { type: 'button', class: x.year === ay.year ? 'active' : '' }, `${x.year}`, h('b', { class: x.total < 0 && x.year !== ay.year ? 'ng' : '' }, C.yen(x.total)));
+    b.addEventListener('click', () => { svUi.ayYear = x.year; renderSavingYears(); });
+    return b;
+  }));
+  const sign = (v) => (v > 0 ? `+${C.yen(v)}` : C.yen(v));
+  $('ay-months').replaceChildren(...ay.rows.map((r) => h('div', { class: 'ay-m' },
+    h('div', { class: 'ay-mh' }, `${Number(r.month.slice(5))}月`, h('span', {}, `口座残高 ${C.yen(r.balance)}`)),
+    ...r.lines.map((ln) => {
+      const label = h('span', { class: ln.dep ? '' : 'ed' }, ln.label || '（備考なし）');
+      const amt = h('span', { class: `num ed ${ln.amount < 0 ? 'ng' : ''}` }, sign(ln.amount));
+      if (!ln.dep) label.addEventListener('click', () => openFix(ln, 'memo'));
+      amt.addEventListener('click', () => openFix(ln, 'amount'));
+      return h('div', { class: `ay-r ${ln.dep ? 'dep' : ''}` }, label, amt);
+    }))));
+  const rk = ay.toRakutenMoves.map((m) => `${Number(m.month.slice(5))}月 ${C.yen(m.amount)}`).join('・');
+  $('ay-sum').replaceChildren(
+    h('div', { class: 'ay-tot base' }, h('span', {}, '年間貯金額（Excel）'), h('span', { class: `num ${ay.yearSaving < 0 ? 'ng' : ''}` }, C.yen(ay.yearSaving))),
+    h('div', { class: 'ay-tot' }, h('span', {}, `＋ 楽天証券へ${rk ? `（${rk}）` : ''}`), h('span', { class: 'num' }, sign(ay.toRakuten))),
+    h('div', { class: 'ay-tot all' }, h('span', {}, `${ay.year}年の貯金`), h('span', { class: 'num' }, C.yen(ay.total))),
+  );
+}
+
+// 金額・項目名を押して直す（Excelから移した月は legacy-monthly.json、アプリの月は取引の記録）
+let fixTarget = null;
+function openFix(ln, focus) {
+  fixTarget = ln;
+  $('fx-title').textContent = `${ln.month ? `${Number(ln.month.slice(5))}月 ` : ''}${ln.dep ? '定期貯金' : '出し入れ'}を直す`;
+  $('fx-memo-row').hidden = !!ln.dep;
+  $('fx-memo').value = ln.dep ? '' : ln.src === 'ledger' ? ln.memo : ln.label;
+  $('fx-amount').value = C.yen(ln.amount);
+  $('fx-error').textContent = '';
+  $('fix-dialog').showModal();
+  (focus === 'memo' && !ln.dep ? $('fx-memo') : $('fx-amount')).select();
+}
+async function saveFix() {
+  const ln = fixTarget;
+  const raw = $('fx-amount').value.trim().replace(/^[−ーｰ－]/, '-');
+  const amount = parseYen(raw);
+  if (!raw || !Number.isFinite(amount)) { $('fx-error').textContent = '金額を数字で入れてください'; return; }
+  const memo = $('fx-memo').value.trim();
+  $('fx-save').disabled = true;
+  try {
+    if (ln.src === 'legacy') await saveLegacyItem(ln.month, 'aeon', ln.idx, { amount: Math.round(amount), memo });
+    else {
+      const e = state.ledger.find((x) => x.id === ln.id);
+      await saveEntries({ upsert: [{ ...e, amount: Math.round(amount), memo: ln.dep ? e.memo : memo }] });
+    }
+    $('fix-dialog').close();
+    renderAll();
+  } catch (e) {
+    $('fx-error').textContent = e.message;
+  } finally {
+    $('fx-save').disabled = false;
   }
-  $('sv-years').replaceChildren(...out);
 }
 
 // 今年の貯金: 口座ごとに見込みと実績（年を切り替えてさかのぼれる）
@@ -2636,6 +2689,8 @@ function bind() {
   for (const b of $('i-scope').querySelectorAll('button')) b.addEventListener('click', () => setScope(b.dataset.scope));
   $('item-form').addEventListener('submit', saveItem);
   $('i-cancel').addEventListener('click', () => $('item-dialog').close());
+  $('fx-cancel').addEventListener('click', () => $('fix-dialog').close());
+  $('fix-form').addEventListener('submit', (ev) => { ev.preventDefault(); saveFix(); });
   $('i-reset').addEventListener('click', resetItem);
   $('i-delete').addEventListener('click', deleteItem);
 

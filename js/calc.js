@@ -1416,25 +1416,32 @@ export function simulateAccounts({ settings }, month, start, toYear, fallback = 
   return rows;
 }
 
-// 年ごとの貯金（貯蓄の画面）: Excelの各年の「合計」の行と同じ値を出す
-//   aeon   = イオンの「年間貯金額」= SUM(S,T,V,X,Z)（定期貯金＋その他収入−その他支出。楽天証券へ移した分も引く）
-//   ufjDep = UFJの定期貯金の合計（AD列）
-//   ufjOut = UFJのその他支出の合計（AE＋AG＋AI列。プラスの入金も含む）
-//   アプリで記録する月（ledgerStartMonth から）は、同じ列に当たるアプリの記録。予定の月は入れない
-export function savingsByYear(months, toYear) {
-  const done = (months || []).filter((s) => s.kind !== 'planned' && s.month.slice(0, 4) <= String(toYear));
-  const out = [];
-  if (!done.length) return out;
-  for (let y = Number(toYear); y >= Number(done[0].month.slice(0, 4)); y--) {
-    const ms = done.filter((s) => s.month.startsWith(`${y}-`));
-    const r = { year: y, aeon: 0, ufjDep: 0, ufjOut: 0 };
-    for (const s of ms) {
-      const dep = (s.saving && s.saving.ufj) || 0;
-      r.aeon += (s.flow && s.flow.aeon) || 0;
-      r.ufjDep += dep;
-      r.ufjOut += ((s.flow && s.flow.ufj) || 0) - dep;
+// 貯蓄管理（イオン銀行）の1年分: Excelのイオンの部分（R〜AA列）を月ごとに縦に並べる
+//   月ごとに 口座残高（R列。計算）と、その月の出し入れ（定期貯金＝S列、その他収入・支出＝T・V・X・Z列と備考）
+//   yearSaving = 年間貯金額（Excelの合計の行の T＝SUM(S,T,V,X,Z)）
+//   toRakuten  = その年にイオンから楽天証券へ送った額（使ったお金ではないので、足し戻して「今年の貯金」にする）
+//   アプリで記録する月（ledgerStartMonth から）は、その月のイオンの記録。予定の月は出さない
+export function aeonYear({ months, legacy, ledger, moves, settings }, year) {
+  const start = (settings && settings.ledgerStartMonth) || '9999-12';
+  const done = (months || []).filter((s) => s.kind !== 'planned' && s.month.startsWith(`${year}-`));
+  const rows = done.map((s) => {
+    const lines = [];
+    if (s.month < start) {
+      const rec = ((legacy && legacy.months) || []).find((x) => x.month === s.month);
+      const a = (rec && rec.aeon) || {};
+      if (a.deposit) lines.push({ src: 'legacy', month: s.month, idx: 'deposit', label: '定期貯金', amount: a.deposit, dep: true });
+      (a.items || []).forEach((it, i) => lines.push({ src: 'legacy', month: s.month, idx: i, label: it.memo || '', amount: it.amount }));
+    } else {
+      for (const e of (ledger || []).filter((x) => x.account === 'aeon' && x.month === s.month && (x.status || 'actual') === 'actual')) {
+        const dep = e.type === 'deposit';
+        lines.push({ src: 'ledger', id: e.id, label: dep ? '定期貯金' : e.memo || e.category || '', memo: e.memo || '', amount: e.amount, dep });
+      }
     }
-    out.push(r);
-  }
-  return out;
+    return { month: s.month, balance: (s.balance && s.balance.aeon) || 0, flow: (s.flow && s.flow.aeon) || 0, lines };
+  });
+  const last = done.length ? done[done.length - 1].month : '';
+  const yearSaving = sum(rows.map((r) => r.flow));
+  const toRakutenMoves = (moves || []).filter((m) => m.from === 'aeon' && m.to === 'rakuten' && m.month.startsWith(`${year}-`) && m.month <= last);
+  const toRakuten = sum(toRakutenMoves.map((m) => m.amount));
+  return { year: Number(year), rows, yearSaving, toRakuten, toRakutenMoves, total: yearSaving + toRakuten };
 }

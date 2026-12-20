@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=47">
+  <link rel="stylesheet" href="style.css?v=48">
   <title>家計簿</title>
 </head>
 <body>
@@ -161,11 +161,11 @@
           <p class="sub">見込み＝その年に入れる予定の額（Excelの頃の月はExcelの列、そのあとは月々の額＋賞与の月）。実績＝実際に口座へ入れた額（確保済み）</p>
         </section>
         <section class="card" id="sv-years-card">
-          <div class="card-head">
-            <h2>年ごとの貯金</h2>
-          </div>
-          <div id="sv-years" class="tbl syy c3"></div>
-          <p class="sub">Excelの各年の「合計」の行と同じ値。イオン年間貯金額＝S・T・V・X・Z列の合計、UFJ定期貯金＝AD列、UFJ支出＝AE・AG・AI列の合計。12月からはアプリの記録</p>
+          <div class="card-head"><h2>貯蓄管理（イオン銀行）</h2></div>
+          <div id="ay-years" class="ay-years"></div>
+          <div id="ay-months"></div>
+          <div id="ay-sum"></div>
+          <p class="sub">金額・項目名を押すと直せます。口座残高は計算なので直せません</p>
         </section>
         <div id="sv-accounts"></div>
         <p class="sub hint">銀行を押すと、その口座の入金・出金の画面</p>
@@ -388,6 +388,18 @@
       <div id="u-list" class="tbl"></div>
     </form>
   </dialog>
+  <dialog id="fix-dialog">
+    <form id="fix-form" method="dialog">
+      <div class="dialog-head"><b id="fx-title"></b><button type="button" id="fx-cancel" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
+      <div class="tbl form">
+        <label class="tr" id="fx-memo-row"><span>項目名</span><input id="fx-memo" type="text" autocomplete="off"></label>
+        <label class="tr"><span>金額</span><input id="fx-amount" type="text" inputmode="numeric" autocomplete="off"></label>
+      </div>
+      <p class="sub">マイナスは −100,000 のように先頭に −</p>
+      <p id="fx-error" class="error small"></p>
+      <div class="dialog-actions"><button type="submit" id="fx-save">保存</button></div>
+    </form>
+  </dialog>
   <dialog id="item-dialog">
     <form id="item-form" method="dialog">
       <div class="dialog-head"><b id="i-title"></b><button type="button" id="i-cancel" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
@@ -486,6 +498,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=47"></script>
+  <script type="module" src="js/app.js?v=48"></script>
 </body>
 </html>
