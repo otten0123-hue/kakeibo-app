@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=27';
-import * as D from './drive.js?v=27';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=27';
-import * as P from './payslip.js?v=27';
+import * as C from './calc.js?v=28';
+import * as D from './drive.js?v=28';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=28';
+import * as P from './payslip.js?v=28';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -363,17 +363,17 @@ function renderLivingMonth(m) {
 
   // 1枚の表（項目｜状態｜金額）。見出し行で「必ず払うもの・貯金・生活費枠」を分ける。説明とボタンは行を押して開く画面の中
   const paid = new Set(state.ledger.filter((e) => e.type === 'deposit' && (e.status || 'actual') === 'actual').map((e) => `${e.account}|${e.forMonth}`));
-  const line = (name, st, amt, blue, open) => h('div', open ? { class: 'tr lvr', role: 'button', tabindex: '0', onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter') open(); } } : { class: 'tr lvr' },
-    h('span', {}, name), h('span', {}, st), h('span', { class: `num${blue ? ' fc' : ''}` }, amt));
+  const line = (name, st, amt, blue, open, date = '') => h('div', open ? { class: 'tr lvr', role: 'button', tabindex: '0', onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter') open(); } } : { class: 'tr lvr' },
+    h('span', {}, name), h('span', { class: 'num dt' }, date), h('span', {}, st), h('span', { class: `num${blue ? ' fc' : ''}` }, amt));
   const pill = (cls, label, alert = false) => h('span', { class: `st ${cls}` }, alert ? icon('alert') : null, label);
   const group = (name, add) => h('div', { class: 'tr lvg' }, h('span', {}, name),
     add ? h('button', { type: 'button', class: 'add', onclick: add }, icon('plus'), '追加') : h('span', {}));
-  const rows = [h('div', { class: 'tr th lvr' }, h('span', {}, '項目'), h('span', {}, '状態'), h('span', { class: 'num' }, '金額'))];
+  const rows = [h('div', { class: 'tr th lvr' }, h('span', {}, '項目'), h('span', { class: 'num dt' }, '引落日'), h('span', {}, '状態'), h('span', { class: 'num' }, '金額'))];
   rows.push(group('必ず払うもの', () => openItem(null, m, 'fixed')));
   for (const r of fixedRows) {
     const note = [r.sub, r.st.status === 'none' ? '' : r.due ? `支払日 ${dShort(r.due)}` : ''].filter(Boolean).join('・');
     rows.push(line(r.it.name, pill(ST_CLS[r.st.status], ST_LABEL[r.st.status], r.st.status === 'alert'), r.st.amount == null ? '—' : C.yen(r.st.amount),
-      r.st.status === 'plan' || r.st.status === 'empty', () => openItem(r.it, m, null, note ? `${note}。` : '')));
+      r.st.status === 'plan' || r.st.status === 'empty', () => openItem(r.it, m, null, note ? `${note}。` : ''), r.st.status === 'none' || !r.due ? '—' : dShort(r.due)));
   }
   if (sv.length) rows.push(group('貯金'));
   for (const x of sv) {
@@ -386,7 +386,7 @@ function renderLivingMonth(m) {
       () => openItem(f.it, m, null, `${frameSub(f.it, m)}${f.used ? `・使った ${C.yen(f.used)}` : ''}。`)));
   }
   if (otherRec) rows.push(line('そのほかの記録', h('span', {}), C.yen(otherRec), false, null));
-  rows.push(h('div', { class: 'tr sum lvr' }, h('span', {}, '合計'), h('span', {}), h('span', { class: `num${estimate ? ' fc' : ''}` }, C.yen(outTotal))));
+  rows.push(h('div', { class: 'tr sum lvr' }, h('span', {}, '合計'), h('span', {}), h('span', {}), h('span', { class: `num${estimate ? ' fc' : ''}` }, C.yen(outTotal))));
   $('lv-table-title').textContent = `生活費（${monthLabel(m)}）`;
   $('lv-table').replaceChildren(...rows);
 }

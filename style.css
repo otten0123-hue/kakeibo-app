@@ -471,3 +471,5 @@ button.srow-btn .ico { width: 18px; height: 18px; color: var(--muted); }
 .tbl.lv3 .tr.lvg button.add { min-height: 26px; padding: 0 4px; font-size: 13px; }
 .restore { margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .restore .list-head { width: 100%; }
+.tbl.lv3 .tr.lvr { grid-template-columns: 1fr 3em auto 6em; }
+.tbl.lv3 .dt { color: var(--muted); font-size: 12.5px; }
