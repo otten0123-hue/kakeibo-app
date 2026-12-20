@@ -406,10 +406,57 @@ button.acc-card { display: grid; grid-template-columns: auto 1fr auto; align-ite
 button.acc-card:active { background: var(--sel); }
 .acc-name { min-width: 0; display: flex; flex-direction: column; }
 .acc-name b { font-size: 15.5px; }
-.acc-name .sub { font-size: 11.5px; }
+.acc-name .sub { font-size: 11px; line-height: 1.35; }
 .acc-amt { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
 .acc-amt b { font-size: 17px; }
 .mark { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 15px; flex: none; font-family: Arial, Helvetica, sans-serif; }
 .mark.aeon { background: #b6007a; }
 .mark.rak { background: #bf0000; }
 .mark.ufj { background: #fff; color: #d7000f; border: 3px solid #d7000f; font-size: 13px; }
+
+/* 生活費: 今月の手取と出ていく額、必ず払うもの、生活費枠 */
+.monthnav > div { white-space: nowrap; }
+.monthnav .month-big { font-size: 20px; }
+.lv-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.lv-top .label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.lv-top .mid { font-size: 24px; }
+.lv-top .mid.fc { color: var(--blue); }
+.lv-prog { height: 12px; border-radius: 6px; background: #fff; border: 1px solid var(--line-strong); }
+.prog > i.fix, .prog-legend i.fix { background: #1c1f1d; }
+.prog > i.save, .prog-legend i.save { background: #a8cfbd; }
+.prog-legend i.ng { background: var(--red); }
+.prog-legend i.plan { background: repeating-linear-gradient(135deg, var(--blue) 0 3px, #8fb7de 3px 6px); }
+.lv-left { margin-top: 6px; font-weight: 600; font-size: 14px; }
+.lv-left .sub { margin-left: 6px; font-weight: 400; }
+.lv-left .num { font-size: 16px; font-weight: 700; }
+.frow { display: grid; grid-template-columns: 1fr auto 5.6em; gap: 8px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.frow:last-child { border-bottom: none; }
+.frow:active { background: var(--sel); }
+.fname { min-width: 0; }
+.fname b { font-size: 15px; font-weight: 600; }
+.fst { text-align: right; }
+.fst .sub { margin-top: 3px; }
+.famt { font-size: 15.5px; font-weight: 600; }
+button.act { display: inline-flex; align-items: center; gap: 3px; margin-top: 5px; min-height: 30px; padding: 0 9px; font-size: 12px; font-weight: 700; color: var(--accent); background: #fff; border: 1px solid var(--accent); border-radius: 6px; }
+button.act .ico { width: 14px; height: 14px; stroke-width: 2.2; }
+button.add { background: none; color: var(--muted); border: none; font-weight: 600; }
+button.add-box { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; margin-top: 8px; padding: 10px; min-height: 0; background: #fff; color: var(--accent); border: 1.5px dashed var(--line-strong); border-radius: 8px; }
+button.add-box b { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; }
+button.add-box .ico { width: 18px; height: 18px; }
+details.fold > button.add { margin: 0 0 4px auto; display: flex; color: var(--accent); }
+
+/* 設定: 効く画面ごとの見出し＋1行ずつ（押すと開く） */
+details.srow { border-top: 1px solid var(--line); }
+h2.ih + details.srow { border-top: none; }
+details.srow > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto 14px; align-items: center; gap: 8px; padding: 10px 0; }
+details.srow > summary::-webkit-details-marker { display: none; }
+details.srow > summary::after { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); }
+details.srow[open] > summary::after { transform: rotate(45deg); }
+.sl { display: flex; flex-direction: column; min-width: 0; }
+.sl b { font-size: 16px; font-weight: 600; }
+.sl .sub { font-size: 12px; }
+.sv { font-size: 13.5px; text-align: right; white-space: nowrap; }
+.sv.fc { color: var(--blue); }
+.sbody { padding: 0 0 10px; }
+button.srow-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; color: var(--text); border: none; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0; min-height: 0; font-size: 16px; font-weight: 600; }
+button.srow-btn .ico { width: 18px; height: 18px; color: var(--muted); }

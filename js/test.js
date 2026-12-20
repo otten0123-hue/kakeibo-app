@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=18';
-import * as PS from './payslip.js?v=18';
+import * as C from './calc.js?v=19';
+import * as PS from './payslip.js?v=19';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -31,6 +31,20 @@ function summary() {
 
 // ---------- 単体テスト ----------
 function unitTests() {
+  {
+    const t = "2026-12-20";
+    eq("支払日: 当月16日", C.payDue(C.FIXED_ITEMS[0], "2026-12"), "2026-12-16");
+    eq("支払日: 翌月10日", C.payDue(C.FIXED_ITEMS[1], "2026-12"), "2027-01-10");
+    eq("支払日を過ぎて記録なし＝要確認", C.fixedStatus({ result: 0, plan: 160000, due: "2026-12-16", today: t }), { status: "alert", amount: 160000 });
+    eq("支払日の前で記録なし＝見立て", C.fixedStatus({ result: 0, plan: 20146, due: "2027-01-10", today: t }), { status: "plan", amount: 20146 });
+    eq("記録あり・支払日の前＝確定", C.fixedStatus({ result: 43387, plan: 43387, due: "2027-01-04", today: t }), { status: "fixed", amount: 43387 });
+    eq("記録あり・支払日を過ぎた＝支払い済み", C.fixedStatus({ result: 160000, plan: 160000, due: "2026-12-16", today: t }), { status: "done", amount: 160000 });
+    eq("隔月で払わない月＝今月なし", C.fixedStatus({ result: 0, plan: null, off: true, hand: true, today: t }), { status: "none", amount: 0 });
+    eq("手入力の項目で未入力", C.fixedStatus({ result: 0, plan: 0, hand: true, due: "2027-01-12", today: t }), { status: "empty", amount: null });
+    eq("手入力の項目で見立てを入れた", C.fixedStatus({ result: 0, plan: 30000, hand: true, userSet: true, due: "2027-01-12", today: t }), { status: "plan", amount: 30000 });
+    const so = C.savingsOut({ settings: { savings: {} }, plans: { months: [{ month: "2026-12", aeon: { deposit: 110000, items: [{ amount: 200000, memo: "賞与" }, { amount: -124000, memo: "ふるさと納税" }] }, ufj: { deposit: 35000 } }] } }, "2026-12", (acc) => ({ aeon: 110000, ufj: 35000 })[acc]);
+    eq("貯金へ回す額（月々＋賞与。取り崩しは入れない）", so.reduce((a, x) => a + x.amount, 0), 345000);
+  }
   {
     const d = C.slipDeductions([
       { deduct: [{ name: "健康保険", amount: 20000 }, { name: "介護保険", amount: 3000 }, { name: "厚生年金", amount: 40000 }, { name: "雇用保険", amount: 3000 }, { name: "所得税", amount: 10000 }, { name: "住民税", amount: 20000 }, { name: "源泉調整", amount: -500 }, { name: "組合費", amount: 1000 }, { name: "子ども支援", amount: 500 }] },

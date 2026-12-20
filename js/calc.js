@@ -394,7 +394,7 @@ export function livingItemDefs(settings, month) {
   });
   const custom = (lv.custom || [])
     .filter((c) => c.from <= month && (!c.to || c.to >= month))
-    .map((c) => ({ key: c.key, name: c.name, cats: c.cats && c.cats.length ? c.cats : [c.name], group: 'other', custom: true, renamable: true, from: c.from, to: c.to || null }));
+    .map((c) => ({ key: c.key, name: c.name, cats: c.cats && c.cats.length ? c.cats : [c.name], group: c.group === 'fixed' ? 'fixed' : 'other', custom: true, renamable: true, from: c.from, to: c.to || null }));
   const order = ['fixed', 'other', 'budget'];
   return order.flatMap((g) => [...base, ...custom].filter((it) => it.group === g));
 }
@@ -1119,6 +1119,51 @@ export function slipDeductions(slips) {
       if (/保険|年金|子ども|支援金/.test(d.name)) out.social += a;
       else if (/税/.test(d.name) || d.name === '源泉調整') out.tax += a;
       else out.other += a;
+    }
+  }
+  return out;
+}
+
+// ---------- 生活費の「必ず払うもの」（画面案 第2版） ----------
+// 支払日の決まり。next: 会計月の翌月の日。hand: 金額は手入力（メールなどから取れない）
+export const FIXED_ITEMS = [
+  { key: 'mortgage', day: 16, next: false, rule: '16日・給与口座' },
+  { key: 'gasElec', day: 10, next: true, rule: '翌10日', fetch: 'mail-image' },
+  { key: 'water', day: null, next: false, rule: '', hand: true },
+  { key: 'cardTF', day: 2, next: true, rule: '翌2日・メールの請求額', fetch: 'mail' },
+  { key: 'cardUF', day: 12, next: true, rule: '翌12日', hand: true },
+  { key: 'cardOKB', day: 12, next: true, rule: '翌12日', hand: true },
+];
+
+// その月（会計月）の支払日。day がない項目は null
+export function payDue(rule, month) {
+  if (!rule || !rule.day) return null;
+  const m = rule.next ? addMonths(month, 1) : month;
+  return `${m}-${String(rule.day).padStart(2, '0')}`;
+}
+
+// 状態と、出す金額を決める
+//   none＝今月なし／done＝支払い済み／fixed＝確定／alert＝要確認／plan＝見立て／empty＝未入力
+//   result: その月の記録の合計、plan: 見立て、userSet: 見立てを自分で入れた、due: 支払日（YYYY-MM-DD）
+export function fixedStatus({ result, plan, off, hand, userSet, due, today }) {
+  if (result > 0) return { status: due && due <= today ? 'done' : 'fixed', amount: result };
+  if (off) return { status: 'none', amount: 0 };
+  if (hand && !userSet) return { status: 'empty', amount: null };
+  if (due && due < today) return { status: 'alert', amount: plan };
+  return { status: 'plan', amount: plan };
+}
+
+// その月に貯金へ回す額（月々の貯金＋Excelの予定にある臨時の入金。例: 賞与→イオン）
+export function savingsOut({ settings, plans }, month, fallback = null) {
+  const out = [];
+  for (const r of ROUTINE_ACCOUNTS) {
+    const a = routineAmount(settings, r.account, month, fallback);
+    if (a) out.push({ account: r.account, name: r.name, amount: a });
+  }
+  const rec = ((plans && plans.months) || []).find((x) => x.month === month);
+  for (const acc of ['aeon', 'ufj']) {
+    for (const it of (rec && rec[acc] && rec[acc].items) || []) {
+      if (it.amount > 0) out.push({ account: acc, name: it.memo || '臨時', amount: it.amount, extra: true });
     }
   }
   return out;

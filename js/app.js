@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=18';
-import * as D from './drive.js?v=18';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=18';
-import * as P from './payslip.js?v=18';
+import * as C from './calc.js?v=19';
+import * as D from './drive.js?v=19';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=19';
+import * as P from './payslip.js?v=19';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -198,7 +198,7 @@ function setView(v) {
   for (const k of Object.keys(VIEWS)) $('view-' + k).hidden = k !== v;
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.view === v);
   fill($('view-title'), icon(VIEW_ICONS[v]), VIEWS[v]);
-  $('fab').hidden = v !== 'living'; // 画面案どおり、＋は生活費だけ
+  $('fab').hidden = true; // 画面案どおり、＋はカードの「追加」と記録の「記録する」に分けた
   $('fab').setAttribute('aria-label', v === 'living' ? '項目を追加' : '記録する');
   $('fab').classList.toggle('labeled', v === 'living');
   window.scrollTo(0, 0);
@@ -259,79 +259,156 @@ function renderLiving() {
   $('home-inbox').hidden = !state.inboxCount;
   $('home-inbox').textContent = `確認待ち ${state.inboxCount}件`;
 
-  renderLivingItems(m, cur, start);
+  const legacy = m < start;
+  $('lv-hero').hidden = legacy;
+  $('lv-fixed-card').hidden = legacy;
+  $('lv-frame-card').hidden = legacy;
+  $('lv-legacy-card').hidden = !legacy;
+  if (legacy) renderLegacyItems(m);
+  else renderLivingMonth(m);
   renderOutlook(cur);
   renderRecords(m);
 }
 
-// 見立て（予定）と結果（実績）を項目ごとに並べる。押すと見立てを変えられる
-function renderLivingItems(m, cur, start) {
+const ST_LABEL = { none: '今月なし', done: '支払い済み', fixed: '確定', alert: '要確認', plan: '見立て', empty: '未入力' };
+const ST_CLS = { none: 'done', done: 'done', fixed: 'fixed', alert: 'alert', plan: 'plan', empty: 'plan' };
+const dShort = (d) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8))}` : '—');
+
+// アプリで記録している月: 今月の手取・出ていく額（貯金を含む）・必ず払うもの・生活費枠
+function renderLivingMonth(m) {
+  const s = state.settings;
+  const now = today();
+  const history = cache.months.filter((x) => x.kind !== 'planned' && x.month < m);
+  const items = C.livingPlan({ settings: s, plans: state.plans, history }, m);
+  const sumL = C.summarizeLedger(state.ledger, m, s);
+  const result = C.livingItems(sumL, items);
+  const bills = billsOf(m);
+
+  // 必ず払うもの（決まった6項目＋自分で足したもの）
+  const fixedRows = [];
+  const seg = { alert: 0, fixed: 0, plan: 0 };
+  for (const rule of C.FIXED_ITEMS) {
+    const it = items.find((x) => x.key === rule.key);
+    if (!it) continue;
+    const billCat = it.cats.find((c) => c in bills);
+    const bill = billCat ? billOfItem(it, m) : null;
+    const due = bill ? bill.payDate : C.payDue(rule, m);
+    const userSet = it.source === 'month' || it.source === 'routine';
+    const st = C.fixedStatus({ result: result[it.key], plan: it.amount, off: it.off, hand: rule.hand, userSet, due, today: now });
+    const sub = it.cycle ? `${it.cycle === 'odd' ? '奇数' : '偶数'}月だけ` : rule.key === 'gasElec' ? `${rule.rule}・${it.source === 'forecast' ? it.basis : it.basis || '見立てなし'}` : rule.rule;
+    fixedRows.push({ it, rule, st, due, sub });
+  }
+  for (const it of items.filter((x) => x.custom && x.group === 'fixed')) {
+    const st = C.fixedStatus({ result: result[it.key], plan: it.amount, today: now });
+    fixedRows.push({ it, rule: {}, st, due: null, sub: it.to ? 'この月だけ' : '毎月' });
+  }
+  for (const r of fixedRows) {
+    const a = r.st.amount || 0;
+    if (r.st.status === 'alert') seg.alert += a;
+    else if (r.st.status === 'done' || r.st.status === 'fixed') seg.fixed += a;
+    else if (r.st.status === 'plan') seg.plan += a;
+  }
+
+  // 生活費枠: 自分で足した項目と、見立てを自分で入れた項目（食費・タバコなど）。Excelの暫定予算は束ねない
+  const frame = items.filter((x) => x.group !== 'fixed' && (x.custom || x.source === 'month' || x.source === 'routine'));
+  const frameRows = frame.map((it) => {
+    const r = result[it.key] || 0;
+    return { it, used: r, amount: Math.max(r, it.amount || 0), recorded: r > 0 && r >= (it.amount || 0) };
+  });
+  // どの項目にも入らない生活費の記録
+  const known = new Set([...fixedRows, ...frameRows].flatMap((x) => x.it.cats));
+  const livingCats = new Set(((s.categories || []).filter((c) => c.group === 'living')).map((c) => c.name));
+  const otherRec = Object.entries(sumL.byCat || {}).filter(([c, v]) => livingCats.has(c) && !known.has(c) && v > 0).reduce((t, [, v]) => t + v, 0);
+  for (const f of frameRows) {
+    if (f.recorded) seg.fixed += f.amount;
+    else { seg.fixed += f.used; seg.plan += f.amount - f.used; }
+  }
+  seg.fixed += otherRec;
+
+  // 貯金（給料から口座へ分ける額）
+  const sv = C.savingsOut({ settings: s, plans: state.plans }, m, planDeposit);
+  const save = sv.reduce((t, x) => t + x.amount, 0);
+  const outTotal = seg.alert + seg.fixed + seg.plan + save;
+  const inc = cache.months.find((x) => x.month === m);
+  const net = inc && inc.net != null ? inc.net : null;
+  const incPlan = inc && inc.kind === 'planned';
+  const left = net == null ? null : net - outTotal;
+  const estimate = seg.plan + seg.alert > 0;
+  const base = Math.max(net || 0, outTotal) || 1;
+  const w = (v) => `${((v / base) * 100).toFixed(2)}%`;
+  fill($('lv-hero'),
+    h('div', { class: 'lv-top' },
+      h('div', {}, h('div', { class: 'label' }, '今月の手取'), h('div', { class: `mid num${incPlan ? ' fc' : ''}` }, net == null ? '—' : C.yen(net))),
+      h('div', { class: 'r' }, h('div', { class: 'label' }, '出ていく額（貯金を含む）'), h('div', { class: `mid num${estimate ? ' fc' : ''}` }, C.yen(outTotal)))),
+    h('div', { class: 'prog lv-prog' },
+      seg.alert ? h('i', { class: 'ng', style: `width:${w(seg.alert)}` }) : null,
+      seg.fixed ? h('i', { class: 'fix', style: `width:${w(seg.fixed)}` }) : null,
+      seg.plan ? h('i', { class: 'plan', style: `width:${w(seg.plan)}` }) : null,
+      save ? h('i', { class: 'save', style: `width:${w(save)}` }) : null),
+    h('div', { class: 'prog-legend' },
+      seg.alert ? h('span', {}, h('i', { class: 'ng' }), `要確認 ${C.yen(seg.alert)}`) : null,
+      seg.fixed ? h('span', {}, h('i', { class: 'fix' }), `確定 ${C.yen(seg.fixed)}`) : null,
+      seg.plan ? h('span', {}, h('i', { class: 'plan' }), `見立て ${C.yen(seg.plan)}`) : null,
+      save ? h('span', { title: sv.map((x) => `${x.extra ? `${x.name}→${accountName(x.account)}` : accountName(x.account)} ${C.yen(x.amount)}`).join('・') }, h('i', { class: 'save' }), `貯金へ ${C.yen(save)}`) : null),
+    h('div', { class: 'kv lv-left' }, h('span', {}, '残る見込み', frameRows.length ? null : h('span', { class: 'sub' }, '（生活費枠は未設定）')),
+      h('span', { class: `num ${left != null && left < 0 ? 'ng' : 'fc'}` }, left == null ? '—' : signed(left).replace('+', ''))));
+
+  // 必ず払うもの
+  const fetchBtn = (r) => {
+    if (r.rule.fetch === 'mail') return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); fetchBillsNow(ev.currentTarget); } }, icon('download'), 'メールから取得');
+    if (r.rule.fetch === 'mail-image') return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); openItem(r.it, m, null, 'メール・画像からの取得はまだできません。金額を入れてください。'); } }, icon('download'), 'メール・画像から取得');
+    if (r.rule.hand) return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); openItem(r.it, m); } }, '手入力');
+    return null;
+  };
+  fill($('lv-fixed'), fixedRows.map((r) => {
+    const amt = r.st.amount;
+    const blue = r.st.status === 'plan' || r.st.status === 'empty';
+    return h('div', { class: 'frow', role: 'button', tabindex: '0', onclick: () => openItem(r.it, m), onkeydown: (ev) => { if (ev.key === 'Enter') openItem(r.it, m); } },
+      h('div', { class: 'fname' }, h('b', {}, r.it.name), r.sub ? h('div', { class: 'sub' }, r.sub) : null, fetchBtn(r)),
+      h('div', { class: 'fst' }, h('span', { class: `st ${ST_CLS[r.st.status]}` }, r.st.status === 'alert' ? icon('alert') : null, ST_LABEL[r.st.status]), h('div', { class: 'sub' }, r.st.status === 'none' ? '—' : dShort(r.due))),
+      h('div', { class: `famt num${blue ? ' fc' : ''}` }, amt == null ? '—' : C.yen(amt)));
+  }));
+
+  // 生活費枠
+  const frameEls = frameRows.map((f) => h('div', { class: 'frow', role: 'button', tabindex: '0', onclick: () => openItem(f.it, m), onkeydown: (ev) => { if (ev.key === 'Enter') openItem(f.it, m); } },
+    h('div', { class: 'fname' }, h('b', {}, f.it.name), h('div', { class: 'sub' }, `${f.it.custom ? (f.it.to ? 'この月だけ' : '毎月') : f.it.source === 'month' ? 'この月だけ' : '毎月'}${f.used ? `・使った ${C.yen(f.used)}` : ''}`)),
+    h('div', { class: 'fst' }, h('span', { class: `st ${f.recorded ? 'fixed' : 'plan'}` }, f.recorded ? '確定' : '見立て')),
+    h('div', { class: `famt num${f.recorded ? '' : ' fc'}` }, C.yen(f.amount))));
+  if (otherRec) frameEls.push(h('div', { class: 'frow' }, h('div', { class: 'fname' }, h('b', {}, 'そのほかの記録'), h('div', { class: 'sub' }, '項目に入らない生活費の記録')), h('div', {}), h('div', { class: 'famt num' }, C.yen(otherRec))));
+  fill($('lv-frame'),
+    frameEls.length ? null : h('p', { class: 'sub' }, '金額が決まっていない、使った分だけのもの。項目は自分で足す・消す（今月だけ／毎月を選べる）'),
+    frameEls,
+    h('button', { type: 'button', class: 'add-box', onclick: () => openItem(null, m, 'other') }, h('b', {}, icon('plus'), '項目を追加'), h('span', { class: 'sub' }, '例: 食費・タバコ・小遣い・猫・髪・整体')));
+}
+
+// 「メールから取得」: ドライブを読み直して、届いている請求メールを取り込む
+async function fetchBillsNow(btn) {
+  btn.disabled = true;
+  const before = JSON.stringify((state.bills && state.bills.bills) || []);
+  await reload();
+  const after = JSON.stringify((state.bills && state.bills.bills) || []);
+  const b = document.querySelector('#lv-fixed .act');
+  if (before === after && b) { b.textContent = '新しいメールなし'; setTimeout(() => renderLiving(), 2500); }
+}
+
+// Excelの頃の月: 項目ごとの結果だけを出す
+function renderLegacyItems(m) {
   const s = state.settings;
   const history = cache.months.filter((x) => x.kind !== 'planned' && x.month < m);
   const items = C.livingPlan({ settings: s, plans: state.plans, history }, m);
-  let result = null;
-  if (m < start) {
-    const rec = ((state.legacy && state.legacy.months) || []).find((r) => r.month === m);
-    const sum = rec ? C.summarizeRecord(rec, s) : null;
-    if (sum && sum.hasLiving) result = C.livingItems(sum, items);
-  } else if (m <= cur) {
-    result = C.livingItems(C.summarizeLedger(state.ledger, m, s), items);
-  }
-  const legacyMonth = m < start;
-  const box = $('lv-items');
-  box.className = `tbl ${legacyMonth ? 'c2' : 'c4'}`;
-  const rows = [legacyMonth ? row('th', td('項目'), tn('結果')) : row('th', td('項目'), tn('見立て'), tn('結果'), tn('残り'))];
-  let tp = 0;
+  const rec = ((state.legacy && state.legacy.months) || []).find((r) => r.month === m);
+  const sm = rec ? C.summarizeRecord(rec, s) : null;
+  const result = sm && sm.hasLiving ? C.livingItems(sm, items) : null;
+  const rows = [row('th', td('項目'), tn('結果'))];
   let tr = 0;
-  let group = null;
-  const bills = billsOf(m);
   for (const it of items) {
-    if (it.group !== group) {
-      group = it.group;
-      rows.push(row('grp', td(C.LIVING_GROUPS[group]), ...(legacyMonth ? [tn('')] : [tn(''), tn(''), tn('')])));
-    }
     const raw = result ? result[it.key] : null;
-    const r = m === cur && !raw ? null : raw; // 今月は、まだ記録がない項目を空欄にする
-    tp += it.off ? 0 : it.amount || 0;
-    tr += r || 0;
-    const subs = [];
-    if (it.cycle) subs.push(`隔月（${it.cycle === 'odd' ? '奇数' : '偶数'}月）`);
-    if (it.key === 'tobacco') {
-      const price = C.tobaccoPrice(s, m);
-      if (price && it.source !== 'month' && it.source !== 'routine') subs.push(`${C.yen(price)}円×${(s.tobacco && s.tobacco.packsPerDay) || 1}箱×${C.daysInAccountingMonth(m)}日`);
-    }
-    if (it.source === 'month') subs.push('この月だけ');
-    const billCat = it.cats.find((c) => c in bills);
-    if (billCat) {
-      const bl = bills[billCat];
-      if (!legacyMonth) {
-        const linked = bl.bills.some((b) => state.ledger.some((e) => e.billKey === b.key));
-        subs.push(!linked ? `メールでは ${C.yen(bl.amount)}` : bl.reimburse ? `メール ${C.yen(bl.amount)} − 立替 ${C.yen(bl.reimburse)}` : 'メールの請求額');
-      } else if (raw != null && bl.amount > raw) subs.push(`メールでは ${C.yen(bl.amount)}（うち立替 ${C.yen(bl.amount - raw)}）`);
-      else if (raw !== bl.amount) subs.push(`メールでは ${C.yen(bl.amount)}`);
-    }
-    const name = h('span', {}, it.name, subs.length ? h('div', { class: 'sub' }, subs.join('　')) : null);
-    if (legacyMonth) {
-      rows.push(row('', name, tn(raw == null ? '' : C.yen(raw))));
-      continue;
-    }
-    const needCheck = !!it.cycle && !it.off && !raw && m <= cur;
-    let resultCell;
-    if (needCheck) resultCell = h('span', { class: 'num' }, checkChip());
-    else if (it.off && !raw) resultCell = tn('なし', 'muted');
-    else resultCell = tn(r == null ? '' : C.yen(r));
-    const rest = r != null && it.amount != null && !it.off ? it.amount - r : null;
-    rows.push(h('button', { type: 'button', class: 'tr', onclick: () => openItem(it, m) },
-      name,
-      h('span', { class: `num fc${it.source === 'forecast' ? ' guess' : ''}`, title: it.basis }, it.off ? '' : it.amount == null ? '—' : C.yen(it.amount)),
-      resultCell,
-      tn(rest == null ? '' : signed(rest).replace('+', ''), signCls(rest))));
+    if (raw == null && !it.cats.length) continue;
+    tr += raw || 0;
+    rows.push(row('', td(it.name), tn(raw == null ? '' : C.yen(raw))));
   }
-  const showResult = !!result && (m < cur || tr > 0);
-  rows.push(legacyMonth
-    ? row('sum', td('合計'), tn(showResult ? C.yen(tr) : ''))
-    : row('sum', td('合計'), tn(C.yen(tp), 'fc'), tn(showResult ? C.yen(tr) : ''), tn(showResult ? signed(tp - tr).replace('+', '') : '', signCls(tp - tr))));
-  box.replaceChildren(...rows);
+  rows.push(row('sum', td('合計'), tn(result ? C.yen(tr) : '')));
+  $('lv-items').replaceChildren(...rows);
 }
 
 function renderOutlook(cur) {
@@ -385,13 +462,14 @@ function setScope(scope) {
   for (const b of $('i-scope').querySelectorAll('button')) b.classList.toggle('active', b.dataset.scope === scope);
 }
 
-function openItem(it, month) {
+function openItem(it, month, group = null, note = '') {
   const s = state.settings;
   itemForm.item = it;
   itemForm.month = month;
+  itemForm.group = group || 'other';
   const adding = !it;
   const tobacco = it && it.key === 'tobacco';
-  $('i-title').textContent = adding ? `項目を追加（${monthLabel(month)}から）` : `${it.name}（${monthLabel(month)}）`;
+  $('i-title').textContent = adding ? `${itemForm.group === 'fixed' ? '必ず払うもの' : '生活費枠'}に追加（${monthLabel(month)}から）` : `${it.name}（${monthLabel(month)}）`;
   $('i-name-row').hidden = !(adding || it.renamable);
   $('i-name').value = adding ? '' : it.name;
   $('i-amount-row').hidden = tobacco;
@@ -401,7 +479,7 @@ function openItem(it, month) {
   $('i-scope').hidden = tobacco;
   setScope('once');
   $('i-error').textContent = '';
-  const info = [];
+  const info = note ? [note] : [];
   if (tobacco) {
     $('i-price').value = C.tobaccoPrice(s, month) || '';
     $('i-packs').value = (s.tobacco && s.tobacco.packsPerDay) || 1;
@@ -425,6 +503,7 @@ function openItem(it, month) {
   }
   $('i-info').textContent = info.join(' ');
   $('i-reset').hidden = adding || !(it.source === 'month' || it.source === 'routine');
+  $('i-reset').textContent = !adding && it.group !== 'fixed' && !it.custom ? '生活費枠から外す' : '元に戻す';
   $('i-delete').hidden = adding || !it.custom;
   $('i-delete').textContent = it && it.custom && it.to === null && it.from < month ? 'この月から外す' : '外す';
   $('i-save').textContent = adding ? '追加' : '見立てを保存';
@@ -566,7 +645,7 @@ async function saveItem(ev) {
       if (!name) return err('項目名を入れてください');
       if (s.categories.some((c) => c.name === name && !c.hidden && c.group !== 'living')) return err('同じ名前の項目がほかの種類にあります');
       key = 'c' + Date.now().toString(36);
-      lv.custom.push({ key, name, cats: [name], from: m, to: itemForm.scope === 'once' ? m : null });
+      lv.custom.push({ key, name, cats: [name], from: m, to: itemForm.scope === 'once' ? m : null, ...(itemForm.group === 'fixed' ? { group: 'fixed' } : {}) });
       ensureCategory(s, name);
     } else if (it.renamable && name && name !== it.name) {
       // 名前を変える。前の名前の記録も数えるように、カテゴリは足していく
@@ -869,7 +948,9 @@ function renderSaving() {
     const b = brandOf(id);
     const routine = C.ROUTINE_ACCOUNTS.find((r) => r.account === id);
     const amt = routine ? C.routineAmount(s, id, month, planDeposit) : null;
-    const mv = moveSummary(id);
+    // 元本の出どころ（例: イオンから150万・UFJから100万）
+    const man = (v) => (v % 10000 === 0 ? `${v / 10000}万` : C.yen(v));
+    const mv = Object.entries(C.moveTotals(cache.moves, id).received).map(([k, v]) => `${brandOf(k).short}から${man(v)}`).join('・');
     const sub = routine ? `${routine.name} 月${C.yen(amt || 0)}${b.note ? `（${b.note}）` : ''}` : mv ? `元本：${mv}` : '';
     return h('button', { type: 'button', class: 'card acc-card', style: `border-left-color:${b.color}`, onclick: () => openAccount(id) },
       h('span', { class: `mark ${b.cls}`, style: b.cls === 'other' ? `background:${b.color}` : null }, b.mark),
@@ -1640,6 +1721,24 @@ function renderSettings() {
     : 'まだ請求額はありません。毎日19時台にGmailを見て、アプリを開いたときに自動で記録します。';
   fill($('s-bill-log'), billLog.map(([t, cls]) => h('li', { class: cls || '' }, t)));
   $('s-files').textContent = `記録 ${state.ledger.length}件／Excel移行 ${state.legacy.months.length}か月／予定 ${(state.plans && state.plans.months.length) || 0}か月／アプリでの記録は${monthLabel(ledgerStart())}分から`;
+  // 各行の右の値
+  const sumV = (id, v, blue = false) => { $(id).textContent = v; $(id).classList.toggle('fc', blue); };
+  sumV('st-slip', slips.length ? `${slips.length}件` : 'まだなし', !slips.length);
+  const m = thisMonth();
+  const defs = C.livingItemDefs(s, m);
+  const plan = C.livingPlan({ settings: s, plans: state.plans, history: cache.months.filter((x) => x.kind !== 'planned' && x.month < m) }, m);
+  sumV('st-fixed', `${C.FIXED_ITEMS.length + defs.filter((x) => x.custom && x.group === 'fixed').length}項目`);
+  const frameN = plan.filter((x) => x.group !== 'fixed' && (x.custom || x.source === 'month' || x.source === 'routine')).length;
+  sumV('st-frame', frameN ? `${frameN}項目` : 'まだなし', !frameN);
+  sumV('st-bill', bl.length ? `${bl.length}件` : 'まだなし', !bl.length);
+  sumV('st-cats', `${s.categories.filter((c) => !c.hidden).length}個`);
+  fill($('st-routine'), C.ROUTINE_ACCOUNTS.map((r) => h('div', {}, `${brandOf(r.account).short} ${C.yen(C.routineAmount(s, r.account, m, planDeposit) || 0)}`)));
+  const goal = C.savingsProgress({ months: cache.months, settings: s }, m, cache.sb.bookTotal, planDeposit);
+  sumV('st-goal', goal.target ? C.yen(goal.target) : '未設定', !goal.target);
+  sumV('st-birth', sv.birthDate ? sv.birthDate.replace(/-/g, '/') : sv.birthMonth ? sv.birthMonth.replace('-', '/') : '未設定', !(sv.birthDate || sv.birthMonth));
+  const lm = state.legacy.months;
+  $('st-legacy-range').textContent = lm.length ? `${monthLabel(lm[0].month)}〜${monthLabel(lm[lm.length - 1].month)}` : '';
+  sumV('st-legacy', `${lm.length}か月`);
 }
 
 function renderCats() {
@@ -1719,6 +1818,10 @@ function bind() {
   for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => setView(b.dataset.view));
   // 生活費の画面の＋は「項目を追加」。ほかの画面は記録
   $('fab').addEventListener('click', () => (ui.view === 'living' ? openItem(null, ui.lvMonth < ledgerStart() ? thisMonth() : ui.lvMonth) : openEntry(null)));
+  for (const b of document.querySelectorAll('[data-goto]')) b.addEventListener('click', () => setView(b.dataset.goto));
+  $('lv-frame-add').addEventListener('click', () => openItem(null, ui.lvMonth, 'other'));
+  $('lv-fixed-add').addEventListener('click', () => openItem(null, ui.lvMonth, 'fixed'));
+  $('lv-record-add').addEventListener('click', () => openEntry(null));
   $('i-pay-save').addEventListener('click', saveItemPay);
   $('i-bill-save').addEventListener('click', saveBillReimburse);
   $('i-pay-amount').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveItemPay(); } });

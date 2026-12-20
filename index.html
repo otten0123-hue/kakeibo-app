@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
   <title>家計簿</title>
 </head>
 <body>
@@ -104,20 +104,34 @@
       <section id="view-living" class="view">
         <div class="monthnav">
           <button type="button" class="icon" id="lv-prev" aria-label="前の月"><span data-icon="chevron-left"></span></button>
-          <div><div class="month-big" id="lv-month"></div><div class="sub" id="lv-period"></div></div>
+          <div><span class="month-big" id="lv-month"></span> <span class="sub" id="lv-period"></span></div>
           <button type="button" class="icon" id="lv-next" aria-label="次の月"><span data-icon="chevron-right"></span></button>
         </div>
         <button id="home-inbox" type="button" class="inbox-badge" hidden></button>
-        <section class="card">
+        <section class="card hero" id="lv-hero"></section>
+        <section class="card" id="lv-fixed-card">
           <div class="card-head">
-            <h2>生活費</h2>
+            <h2 class="ih"><span data-icon="receipt"></span>必ず払うもの</h2>
+            <button type="button" class="add" id="lv-fixed-add"><span data-icon="plus"></span>追加</button>
           </div>
-          <div id="lv-items" class="tbl c4"></div>
+          <div id="lv-fixed" class="fixed-list"></div>
         </section>
-        <section class="card">
-          <h2 id="lv-records-title">記録</h2>
+        <section class="card" id="lv-frame-card">
+          <div class="card-head">
+            <h2 class="ih"><span data-icon="basket"></span>生活費枠</h2>
+            <button type="button" class="add" id="lv-frame-add"><span data-icon="plus"></span>追加</button>
+          </div>
+          <div id="lv-frame"></div>
+        </section>
+        <section class="card" id="lv-legacy-card" hidden>
+          <h2>生活費（Excelの記録）</h2>
+          <div id="lv-items" class="tbl c2"></div>
+        </section>
+        <details class="card fold">
+          <summary><h2 id="lv-records-title">記録</h2></summary>
+          <button type="button" class="add" id="lv-record-add"><span data-icon="plus"></span>記録する</button>
           <ul id="list" class="entries"></ul>
-        </section>
+        </details>
         <details class="card fold" id="lv-outlook-wrap">
           <summary><h2>今後12か月の見立て</h2></summary>
           <div id="lv-outlook" class="tbl c3"></div>
@@ -155,66 +169,113 @@
         </details>
       </section>
 
-      <!-- 設定 -->
+      <!-- 設定（見出し＝その設定が効く画面。1行に「何を変えるものか」） -->
       <section id="view-settings" class="view" hidden>
         <section class="card">
-          <h2>あなたのこと</h2>
-          <div class="tbl form">
-            <label class="tr"><span>生年月日<div class="sub">貯蓄の見込みに年齢を出す</div></span><input id="s-birth" type="date"></label>
-          </div>
-          <button id="s-save-profile" type="button" class="secondary full">保存</button>
+          <h2 class="ih"><span data-icon="wallet"></span>給料の画面</h2>
+          <details class="srow">
+            <summary><span class="sl"><b>給与明細</b><span class="sub">メールに届いた明細を毎日19時に読む</span></span><span class="sv" id="st-slip"></span></summary>
+            <div class="sbody">
+              <p class="sub" id="s-slip-info"></p>
+              <label class="row">明細PDFを選んで取り込む <input type="file" id="s-slip-files" multiple accept="application/pdf,.pdf"></label>
+              <p class="sub">過去の明細など、メールにないものを取り込めます。同じ明細は二重に入りません。</p>
+              <ul id="s-slip-log" class="plain"></ul>
+              <button id="s-slip-forget" type="button" class="secondary full" hidden>この端末に記憶した明細のパスワードを消す</button>
+            </div>
+          </details>
         </section>
         <section class="card">
-          <h2>記録画面の項目</h2>
-          <p class="sub">チェックを外すと、記録画面のボタンから消えます（過去の記録はそのまま）。</p>
-          <div id="s-cats"></div>
-          <div class="row-inline">
-            <select id="s-cat-group" aria-label="種類"><option value="special">特別支出</option><option value="income">収入</option></select>
-            <input id="s-cat-name" type="text" placeholder="項目名" aria-label="項目名">
-            <button id="s-cat-add" type="button" class="secondary small-btn">追加</button>
-          </div>
-          <button id="s-save-cats" type="button" class="secondary full">保存</button>
+          <h2 class="ih"><span data-icon="home"></span>生活費の画面</h2>
+          <details class="srow">
+            <summary><span class="sl"><b>必ず払うもの</b><span class="sub">項目・支払日・金額の取り方を変える</span></span><span class="sv" id="st-fixed"></span></summary>
+            <div class="sbody">
+              <p class="sub">住宅ローン（16日・給与口座）、ガス・電気（翌10日）、水道（隔月）、クレカのTF（翌2日・メールの請求額）・UF（翌12日）・OKB（翌12日）。金額や支払いは、生活費の画面で項目を押して変えます。</p>
+              <button type="button" class="secondary full" data-goto="living">生活費の画面を開く</button>
+            </div>
+          </details>
+          <details class="srow">
+            <summary><span class="sl"><b>生活費枠</b><span class="sub">食費・タバコなど自分で足す項目</span></span><span class="sv" id="st-frame"></span></summary>
+            <div class="sbody">
+              <p class="sub">生活費の画面の「生活費枠」の「追加」から足します。項目を押すと、金額の変更・外すができます（今月だけ／毎月）。</p>
+              <button type="button" class="secondary full" data-goto="living">生活費の画面を開く</button>
+            </div>
+          </details>
+          <details class="srow">
+            <summary><span class="sl"><b>クレカ（TF）の請求メール</b><span class="sub">「メールから取得」で読む先</span></span><span class="sv" id="st-bill"></span></summary>
+            <div class="sbody">
+              <p class="sub">トヨタファイナンス（ENEOSカード）の「お支払い予定金額のご案内」メールから、支払日と金額を読んで「クレカ（TF）」に記録します。</p>
+              <p class="sub" id="s-bill-info"></p>
+              <ul id="s-bill-log" class="plain"></ul>
+            </div>
+          </details>
+          <details class="srow">
+            <summary><span class="sl"><b>記録の項目</b><span class="sub">「記録する」で選ぶボタン</span></span><span class="sv" id="st-cats"></span></summary>
+            <div class="sbody">
+              <p class="sub">チェックを外すと、記録のボタンから消えます（過去の記録はそのまま）。</p>
+              <div id="s-cats"></div>
+              <div class="row-inline">
+                <select id="s-cat-group" aria-label="種類"><option value="special">特別支出</option><option value="income">収入</option></select>
+                <input id="s-cat-name" type="text" placeholder="項目名" aria-label="項目名">
+                <button id="s-cat-add" type="button" class="secondary small-btn">追加</button>
+              </div>
+              <button id="s-save-cats" type="button" class="secondary full">保存</button>
+            </div>
+          </details>
         </section>
         <section class="card">
-          <h2>給与明細</h2>
-          <p class="sub" id="s-slip-info"></p>
-          <label class="row">明細PDFを選んで取り込む <input type="file" id="s-slip-files" multiple accept="application/pdf,.pdf"></label>
-          <p class="sub">過去の明細など、メールにないものを取り込めます。同じ明細は二重に入りません。</p>
-          <ul id="s-slip-log" class="plain"></ul>
-          <button id="s-slip-forget" type="button" class="secondary full" hidden>この端末に記憶した明細のパスワードを消す</button>
+          <h2 class="ih"><span data-icon="bank"></span>貯蓄の画面</h2>
+          <details class="srow">
+            <summary><span class="sl"><b>月々の貯金額</b><span class="sub">給料から口座へ分ける額</span></span><span class="sv" id="st-routine"></span></summary>
+            <div class="sbody">
+              <p class="sub">貯蓄の画面で口座を押すと変えられます。</p>
+              <button type="button" class="secondary full" data-goto="saving">貯蓄の画面を開く</button>
+            </div>
+          </details>
+          <details class="srow">
+            <summary><span class="sl"><b>今年の目標</b><span class="sub">貯める目標の額</span></span><span class="sv" id="st-goal"></span></summary>
+            <div class="sbody">
+              <p class="sub">月々の貯金額の1年分です。貯蓄の画面の「今年の目標」で進み具合を見られます。</p>
+            </div>
+          </details>
+          <details class="srow">
+            <summary><span class="sl"><b>生年月日</b><span class="sub">見込みに年齢を出す</span></span><span class="sv" id="st-birth"></span></summary>
+            <div class="sbody">
+              <div class="tbl form">
+                <label class="tr"><span>生年月日</span><input id="s-birth" type="date"></label>
+              </div>
+              <button id="s-save-profile" type="button" class="secondary full">保存</button>
+            </div>
+          </details>
         </section>
         <section class="card">
-          <h2>クレカの請求額</h2>
-          <p class="sub">トヨタファイナンス（ENEOSカード）の「お支払い予定金額のご案内」メールから、支払日と金額を読んで「クレカ（TF）」に記録します。</p>
-          <p class="sub" id="s-bill-info"></p>
-          <ul id="s-bill-log" class="plain"></ul>
-        </section>
-        <section class="card">
-          <h2>色の見方</h2>
-          <div class="legend-tbl">
-            <div class="kv"><span>確定した金額</span><span class="num">黒</span></div>
-            <div class="kv"><span>見立て・予定・未確定・未入金</span><span class="num fc">青</span></div>
-            <div class="kv"><span>マイナス・赤字・対応が必要</span><span class="num ng">赤</span></div>
-          </div>
-          <h2 style="margin-top:12px">状態の印</h2>
-          <div class="legend-tbl">
-            <div class="kv"><span>金額がまだ決まっていない予定額</span><span><span class="st plan">見立て</span></span></div>
-            <div class="kv"><span>金額が決まった（支払日の前）</span><span><span class="st fixed">確定</span></span></div>
-            <div class="kv"><span>支払日を過ぎ、記録がある</span><span><span class="st done">支払い済み</span></span></div>
-            <div class="kv"><span>決まるはずの時期を過ぎたのに記録がない</span><span><span class="st alert">要確認</span></span></div>
-            <div class="kv"><span>給料から分けたが、まだ口座に入れていない</span><span><span class="st unpaid">未入金</span></span></div>
-            <div class="kv"><span>口座に入れた</span><span><span class="st done">入金済み</span></span></div>
-          </div>
+          <h2 class="ih"><span data-icon="sliders"></span>そのほか</h2>
+          <details class="srow">
+            <summary><span class="sl"><b>色と印の見方</b><span class="sub">黒・青・赤と、要確認などの印</span></span><span class="sv"></span></summary>
+            <div class="sbody legend-tbl">
+              <div class="kv"><span>確定した金額</span><span class="num">黒</span></div>
+              <div class="kv"><span>見立て・予定・未確定・未入金</span><span class="num fc">青</span></div>
+              <div class="kv"><span>マイナス・赤字・対応が必要</span><span class="num ng">赤</span></div>
+              <div class="kv"><span>金額がまだ決まっていない予定額</span><span><span class="st plan">見立て</span></span></div>
+              <div class="kv"><span>手で入れる項目で、まだ入れていない</span><span><span class="st plan">未入力</span></span></div>
+              <div class="kv"><span>金額が決まった（支払日の前）</span><span><span class="st fixed">確定</span></span></div>
+              <div class="kv"><span>支払日を過ぎ、記録がある</span><span><span class="st done">支払い済み</span></span></div>
+              <div class="kv"><span>支払日を過ぎたのに記録がない</span><span><span class="st alert">要確認</span></span></div>
+              <div class="kv"><span>給料から分けたが、まだ口座に入れていない</span><span><span class="st unpaid">未入金</span></span></div>
+              <div class="kv"><span>口座に入れた</span><span><span class="st done">入金済み</span></span></div>
+            </div>
+          </details>
+          <details class="srow">
+            <summary><span class="sl"><b>Excelから移したデータ</b><span class="sub" id="st-legacy-range"></span></span><span class="sv" id="st-legacy"></span></summary>
+            <div class="sbody">
+              <p class="sub" id="s-files"></p>
+              <label class="row">移行データの入れ直し <input type="file" id="s-reimport" multiple accept=".json,application/json"></label>
+              <p class="sub">legacy-monthly.json・plans.json を選ぶと、ドライブの同名ファイルを置き換えます。</p>
+              <ul id="s-reimport-log" class="plain"></ul>
+            </div>
+          </details>
+          <button id="btn-logout" type="button" class="srow-btn">ログアウト<span data-icon="chevron-right"></span></button>
         </section>
         <p id="s-msg" class="sub"></p>
-        <section class="card">
-          <h2>データ</h2>
-          <p class="sub" id="s-files"></p>
-          <label class="row">移行データの入れ直し <input type="file" id="s-reimport" multiple accept=".json,application/json"></label>
-          <p class="sub">legacy-monthly.json・plans.json を選ぶと、ドライブの同名ファイルを置き換えます。</p>
-          <ul id="s-reimport-log" class="plain"></ul>
-          <button id="btn-logout" type="button" class="secondary full">ログアウト</button>
-        </section>
       </section>
     </main>
 
@@ -343,6 +404,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=18"></script>
+  <script type="module" src="js/app.js?v=19"></script>
 </body>
 </html>
