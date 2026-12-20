@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
   <title>家計簿</title>
 </head>
 <body>
@@ -127,21 +127,26 @@
       <!-- 貯蓄 -->
       <section id="view-saving" class="view" hidden>
         <section class="card hero">
-          <div class="label">貯蓄の合計（口座の実際の残高）</div>
+          <div class="label">口座の実際の残高（合計）</div>
           <div class="big" id="sv-total">—</div>
+          <div id="sv-share"></div>
           <div id="sv-total-sub"></div>
-          <div id="sv-accounts" class="tbl acc"></div>
-          <p class="sub" id="sv-acc-note">口座を押すと「入金済み」や送金を記録できます。</p>
         </section>
+        <div id="sv-accounts"></div>
         <section class="card">
-          <h2 id="sv-goal-title">今年の目標</h2>
+          <h2 class="ih"><span data-icon="line"></span>資産の推移</h2>
+          <div id="sv-line" class="vchart"></div>
+          <div id="sv-line-legend" class="prog-legend"></div>
+        </section>
+        <details class="card fold">
+          <summary><h2 id="sv-goal-title">今年の目標</h2></summary>
           <div id="sv-goal"></div>
-        </section>
-        <section class="card">
-          <h2>将来の見込み</h2>
+        </details>
+        <details class="card fold">
+          <summary><h2>将来の見込み</h2></summary>
           <div id="sv-proj" class="tbl c3"></div>
           <p class="sub" id="sv-proj-note"></p>
-        </section>
+        </details>
         <details class="card fold">
           <summary><h2>これまでの年末残高</h2></summary>
           <div class="card-head end"><div class="seg mini" id="sv-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div></div>
@@ -338,6 +343,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=17"></script>
+  <script type="module" src="js/app.js?v=18"></script>
 </body>
 </html>

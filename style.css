@@ -397,3 +397,19 @@ button.mrow:active { background: var(--sel); }
 .tbl.cmp button.tr { font-size: 13px; }
 .legend .sw { width: 10px; height: 10px; }
 .stat .v.mut { color: var(--muted); }
+
+/* 貯蓄: 口座の割合と、口座のカード */
+.share { display: flex; height: 14px; border-radius: 7px; overflow: hidden; gap: 2px; margin: 8px 0 4px; background: var(--track); }
+.share i { display: block; height: 100%; }
+.prog-legend i.dash { width: 12px; height: 0; border-top: 2px dashed var(--blue); border-radius: 0; vertical-align: 3px; }
+button.acc-card { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; width: 100%; text-align: left; color: var(--text); background: var(--card); border: none; border-left: 5px solid; border-radius: 10px; padding: 10px 12px; min-height: 0; font-weight: 400; cursor: pointer; }
+button.acc-card:active { background: var(--sel); }
+.acc-name { min-width: 0; display: flex; flex-direction: column; }
+.acc-name b { font-size: 15.5px; }
+.acc-name .sub { font-size: 11.5px; }
+.acc-amt { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.acc-amt b { font-size: 17px; }
+.mark { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 15px; flex: none; font-family: Arial, Helvetica, sans-serif; }
+.mark.aeon { background: #b6007a; }
+.mark.rak { background: #bf0000; }
+.mark.ufj { background: #fff; color: #d7000f; border: 3px solid #d7000f; font-size: 13px; }

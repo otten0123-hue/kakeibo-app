@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=17';
-import * as D from './drive.js?v=17';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=17';
-import * as P from './payslip.js?v=17';
+import * as C from './calc.js?v=18';
+import * as D from './drive.js?v=18';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=18';
+import * as P from './payslip.js?v=18';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -198,7 +198,7 @@ function setView(v) {
   for (const k of Object.keys(VIEWS)) $('view-' + k).hidden = k !== v;
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.view === v);
   fill($('view-title'), icon(VIEW_ICONS[v]), VIEWS[v]);
-  $('fab').hidden = v === 'settings';
+  $('fab').hidden = v !== 'living'; // 画面案どおり、＋は生活費だけ
   $('fab').setAttribute('aria-label', v === 'living' ? '項目を追加' : '記録する');
   $('fab').classList.toggle('labeled', v === 'living');
   window.scrollTo(0, 0);
@@ -752,7 +752,7 @@ function renderIncomeMonths(rows, yr) {
     }
     out.push(line(mm, nowCls, r.salary, r.salaryNet, 'salary', plan, r.slips.filter((x) => x.kind === 'salary'), r.alert));
     if (r.slipFix) out.push(h('div', { class: 'mnote sub' }, r.slipFix.reimburse
-      ? `Excelは立替経費精算 ${C.yen(r.slipFix.reimburse)} を額面に含めていた。明細の値で表示`
+      ? `立替 ${C.yen(r.slipFix.reimburse)} は除く（Excelは額面に含む）`
       : `Excelの値（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）を明細の値に直して表示`));
     if (r.bonus) {
       const bn = r.bonusNet != null ? r.bonusNet : null;
@@ -839,28 +839,74 @@ function renderIncomeTrend(years, cy) {
 // =====================================================================
 // 貯蓄
 // =====================================================================
+// 口座の印（ロゴの画像は使わず、色と頭文字で描く）
+const BRANDS = {
+  aeon: { mark: 'A', color: '#b6007a', bar: '#b6007a', short: 'イオン', cls: 'aeon' },
+  ufj: { mark: 'U', color: '#d7000f', bar: '#d7000f', short: 'UFJ', cls: 'ufj', note: '固定資産税・保険・修繕' },
+  rakuten: { mark: 'R', color: '#bf0000', bar: '#7a0000', short: '楽天', cls: 'rak' },
+};
+const brandOf = (id) => BRANDS[id] || { mark: accountName(id).slice(0, 1), color: '#6a716c', bar: '#8a9a92', short: shortName(id), cls: 'other' };
+
 function renderSaving() {
   const s = state.settings;
   const month = thisMonth();
   const sb = cache.sb;
   $('sv-total').textContent = yen(sb.actualTotal);
+  // 口座ごとの割合（実際の残高）
+  const tot = sb.actualTotal || 1;
+  const shares = sb.ids.filter((id) => sb.actual[id] > 0);
+  fill($('sv-share'),
+    h('div', { class: 'share' }, shares.map((id) => h('i', { style: `flex:${sb.actual[id]};background:${brandOf(id).bar}` }))),
+    h('div', { class: 'prog-legend' }, shares.map((id) => h('span', {}, h('i', { style: `background:${brandOf(id).bar}` }), `${brandOf(id).short} ${Math.round((sb.actual[id] / tot) * 100)}%`))));
   // 実際の残高（黒）と未入金（青）は混ぜない。合わせた額は「見込み」と書いて青で出す
   fill($('sv-total-sub'), stats([
     stat('未入金', sb.pendingTotal ? `+${C.yen(sb.pendingTotal)}` : 'なし', sb.pendingTotal ? 'fc' : ''),
     stat('見込み（未入金を含む）', C.yen(sb.bookTotal), sb.pendingTotal ? 'fc' : ''),
   ], 'c2'));
 
-  // 口座ごと: 実際の残高（黒）と、未入金を含む見込み（青）
-  fill($('sv-accounts'),
-    row('th', td('口座'), tn('実際の残高'), tn('見込み')),
-    sb.ids.map((id) => {
-      const n = sb.list.filter((p) => p.account === id).length;
-      return h('button', { type: 'button', class: 'tr', onclick: () => openAccount(id) },
-        h('span', {}, accountName(id), moveSummary(id) ? h('div', { class: 'sub' }, moveSummary(id)) : null, n ? h('div', {}, h('span', { class: 'st unpaid' }, `未入金 ${n}件`)) : null),
-        tn(C.yen(sb.actual[id])),
-        tn(sb.pending[id] ? C.yen(sb.book[id]) : '', 'fc'));
-    }),
-    row('sum', td('合計'), tn(C.yen(sb.actualTotal)), tn(sb.pendingTotal ? C.yen(sb.bookTotal) : '', 'fc')));
+  // 口座のカード。押すと入金済み・送金などを記録する
+  fill($('sv-accounts'), sb.ids.map((id) => {
+    const b = brandOf(id);
+    const routine = C.ROUTINE_ACCOUNTS.find((r) => r.account === id);
+    const amt = routine ? C.routineAmount(s, id, month, planDeposit) : null;
+    const mv = moveSummary(id);
+    const sub = routine ? `${routine.name} 月${C.yen(amt || 0)}${b.note ? `（${b.note}）` : ''}` : mv ? `元本：${mv}` : '';
+    return h('button', { type: 'button', class: 'card acc-card', style: `border-left-color:${b.color}`, onclick: () => openAccount(id) },
+      h('span', { class: `mark ${b.cls}`, style: b.cls === 'other' ? `background:${b.color}` : null }, b.mark),
+      h('span', { class: 'acc-name' }, h('b', {}, accountName(id).replace('（元本）', '')), sub ? h('span', { class: 'sub' }, sub) : null),
+      h('span', { class: 'acc-amt' }, h('b', { class: 'num' }, C.yen(sb.actual[id])),
+        sb.pending[id] ? h('span', { class: 'st unpaid' }, `未入金 +${C.yen(sb.pending[id])}`) : null));
+  }));
+
+  // 資産の推移（前年1月から今まで＝黒の実線、この先＝月々の貯金額で青の点線、来年12月まで）
+  const nextMonthly = C.monthlySaving(s, C.addMonths(month, 1), planDeposit) || 0;
+  const from = `${Number(month.slice(0, 4)) - 1}-01`;
+  const act = cache.months.filter((x) => x.kind !== 'planned' && x.month >= from && x.month < month && x.total > 0).map((x) => x.total);
+  act.push(sb.actualTotal);
+  const end = `${Number(month.slice(0, 4)) + 1}-12`;
+  const n = C.monthsBetween(month, end);
+  const plan = [sb.actualTotal];
+  for (let i = 1; i <= n; i++) plan.push(sb.actualTotal + nextMonthly * i);
+  const all = [...act, ...plan];
+  const step = 1000000;
+  const lo = Math.floor(Math.min(...all) / step) * step;
+  const hi = Math.ceil(Math.max(...all) / step) * step || step;
+  const W = 330, H = 120, N = act.length + plan.length - 1;
+  const px = (i) => 5 + (i * (W - 12)) / Math.max(1, N - 1);
+  const py = (v) => H - ((v - lo) / (hi - lo)) * H;
+  let svg = '';
+  for (let v = lo + step; v < hi + 1; v += step) svg += `<line x1="0" x2="${W}" y1="${py(v).toFixed(1)}" y2="${py(v).toFixed(1)}" stroke="#e3e6e1"/><text x="0" y="${(py(v) - 3).toFixed(1)}" font-size="9" fill="#8a918c">${v / 10000}万</text>`;
+  svg += `<polyline fill="none" stroke="#1c1f1d" stroke-width="2" stroke-linejoin="round" points="${act.map((v, i) => `${px(i).toFixed(1)},${py(v).toFixed(1)}`).join(' ')}"/>`;
+  svg += `<polyline fill="none" stroke="#2c74b8" stroke-width="2" stroke-dasharray="4 3" points="${plan.map((v, i) => `${px(i + act.length - 1).toFixed(1)},${py(v).toFixed(1)}`).join(' ')}"/>`;
+  const nowI = act.length - 1;
+  svg += `<circle cx="${px(nowI).toFixed(1)}" cy="${py(sb.actualTotal).toFixed(1)}" r="4" fill="#1c1f1d" stroke="#fff" stroke-width="2"/>`;
+  const lbl = (t, i, anchor) => `<text x="${px(i).toFixed(1)}" y="${H + 15}" font-size="9.5" text-anchor="${anchor}" fill="#6a716c">${t}</text>`;
+  svg += lbl(`${from.slice(0, 4)}/1`, 0, 'start');
+  const jan = 12; // 今年の1月（前年1月から12か月目）
+  if (jan < nowI - 2) svg += lbl(`${month.slice(0, 4)}/1`, jan, 'middle');
+  svg += lbl('今', nowI, 'middle') + lbl(`${end.slice(0, 4)}/12`, N - 1, 'end');
+  $('sv-line').innerHTML = `<svg viewBox="0 0 ${W} ${H + 20}" width="100%" aria-hidden="true">${svg}</svg>`;
+  fill($('sv-line-legend'), h('span', {}, h('i', { style: 'background:#1c1f1d' }), '実績'), h('span', {}, h('i', { class: 'dash' }), `予定（月${C.yen(nextMonthly)}で）`));
 
   // 今年の目標（月々の貯金の合計）
   const g = C.savingsProgress({ months: cache.months, settings: s }, month, sb.bookTotal, planDeposit);
@@ -883,7 +929,6 @@ function renderSaving() {
   // この先いくらになるか（年齢つき）
   const actual = cache.months.filter((x) => x.kind !== 'planned' && x.month <= month);
   const pace = C.actualPace(actual);
-  const nextMonthly = C.monthlySaving(s, C.addMonths(month, 1), planDeposit);
   const paces = [{ label: '月々の貯金額で', monthly: nextMonthly }, { label: '直近12か月の実績で', monthly: pace }];
   const birth = s.savings && (s.savings.birthDate || s.savings.birthMonth);
   $('sv-proj-note').textContent = `見込み ${yen(sb.bookTotal)}（未入金を含む）から計算。月々の貯金額で＝月${yen(nextMonthly)}を毎月入れた場合。直近12か月の実績で＝直近12か月の平均 月${yen(pace)}（取り崩しも差し引いた額）。${birth ? '' : '設定で生年月日を入れると年齢も出ます。'}`;
