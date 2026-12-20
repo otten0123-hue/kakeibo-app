@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=28';
-import * as D from './drive.js?v=28';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=28';
-import * as P from './payslip.js?v=28';
+import * as C from './calc.js?v=29';
+import * as D from './drive.js?v=29';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=29';
+import * as P from './payslip.js?v=29';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -408,6 +408,19 @@ function renderLegacyItems(m) {
     rows.push(row('', td(it.name), tn(raw == null ? '' : C.yen(raw))));
   }
   rows.push(row('sum', td('合計'), tn(result ? C.yen(tr) : '')));
+  // Excelの貯金の列（S: 定期貯金＝イオン、AD: 積立＝UFJ）と、その他収入・支出（備考つき）をそのまま出す
+  if (rec) {
+    const acc = [['aeon', '定期貯金（イオン）'], ['ufj', '積立貯金（UFJ）']];
+    if (acc.some(([k]) => rec[k] && rec[k].deposit != null)) {
+      rows.push(row('grp', td('貯金'), td('')));
+      for (const [k, name] of acc) if (rec[k] && rec[k].deposit != null) rows.push(row('', td(name), tn(C.yen(rec[k].deposit))));
+    }
+    const others = acc.flatMap(([k, name]) => ((rec[k] && rec[k].items) || []).map((x) => [`${x.memo || 'その他'}（${name.replace(/^.*（|）$/g, '')}）`, x.amount]));
+    if (others.length) {
+      rows.push(row('grp', td('その他の収入・支出'), td('')));
+      for (const [name, v] of others) rows.push(row('', td(name), tn(`${v > 0 ? '+' : ''}${C.yen(v)}`, v < 0 ? 'ng' : '')));
+    }
+  }
   $('lv-items').replaceChildren(...rows);
 }
 

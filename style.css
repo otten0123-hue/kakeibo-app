@@ -473,3 +473,4 @@ button.srow-btn .ico { width: 18px; height: 18px; color: var(--muted); }
 .restore .list-head { width: 100%; }
 .tbl.lv3 .tr.lvr { grid-template-columns: 1fr 3em auto 6em; }
 .tbl.lv3 .dt { color: var(--muted); font-size: 12.5px; }
+.tbl.c2 .tr.grp { background: #f3f6f4; color: var(--accent); font-weight: 700; font-size: 13px; }
