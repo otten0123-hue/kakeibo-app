@@ -286,3 +286,49 @@ button.tr.has-slip { cursor: pointer; }
 .tr .tag { margin-left: 6px; margin-right: 0; vertical-align: 1px; }
 .slip + .slip { margin-top: 14px; border-top: 1px solid var(--line-strong); padding-top: 6px; }
 #slip-dialog .kv { font-size: 13.5px; }
+
+/* ===== 2026-12-20 段階B: 見た目の土台 =====
+   色の意味（全画面共通）: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
+   数字はすべて等幅数字。カードは「要約（上）」と「詳細（下）」で強さを変える */
+:root {
+  --bg: #e4e8e3;
+  --line: #e3e6e1;
+  --shadow: 0 1px 2px rgba(20, 35, 28, .06);
+  --red-bg: #fdecec;
+  --ink-bg: #f1f3f0;
+}
+body { font-variant-numeric: tabular-nums; }
+.card { border-color: transparent; box-shadow: var(--shadow); }
+
+/* 要約カード（各画面の一番上） */
+.card.hero { border-top: 4px solid var(--accent); padding-top: 14px; }
+.card.hero .label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.card.hero .big { font-size: 34px; line-height: 1.15; margin: 2px 0 4px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border-radius: 8px; overflow: hidden; margin-top: 10px; }
+.stats.c2 { grid-template-columns: repeat(2, 1fr); }
+.stat { background: var(--ink-bg); padding: 7px 8px 8px; min-width: 0; }
+.stat .k { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat .v { font-size: 16px; font-weight: 700; text-align: right; white-space: nowrap; }
+.stat .v.fc { color: var(--blue); }
+.stat .v.ng { color: var(--red); }
+
+/* 進み具合のバー（確定＝濃い色、見立て・未入金＝青のしま） */
+.prog { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--track); margin: 8px 0 4px; gap: 2px; }
+.prog > i { display: block; height: 100%; }
+.prog > i.done { background: var(--accent); }
+.prog > i.plan { background: repeating-linear-gradient(135deg, var(--blue) 0 3px, #8fb7de 3px 6px); }
+.prog > i.ng { background: var(--red); }
+.prog-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.prog-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+/* 状態の印（5種類で全画面共通） */
+.st { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; line-height: 1; padding: 3px 6px; border-radius: 4px; border: 1px solid currentColor; white-space: nowrap; vertical-align: 1px; }
+.st .ico { width: 12px; height: 12px; stroke-width: 2.4; }
+.st.plan, .st.unpaid { color: var(--blue); background: var(--blue-bg); }
+.st.fixed, .st.done { color: var(--text); background: #fff; }
+.st.check { color: var(--red); background: var(--red-bg); }
+/* 要確認は赤（要対応） */
+.chip { background: var(--red-bg); color: var(--red); }
+
+/* 色の見方 */
+.legend-tbl .kv { align-items: center; }

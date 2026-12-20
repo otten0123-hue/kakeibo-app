@@ -724,7 +724,7 @@ export function targetToDate(settings, month, fallback = null) {
   return any ? t : null;
 }
 
-// 入金待ち: 給料から分けた月々の貯金のうち、まだ口座に入れていないもの
+// 未入金: 給料から分けた月々の貯金のうち、まだ口座に入れていないもの
 //   アプリで記録している月（ledgerStartMonth〜今月）の月々の額と、Excel時代で「未入金」にした月（settings.savings.pendingLegacy）
 //   「入金済み」にすると ledger に type:'deposit'（forMonth＝何月分か）が入り、ここから消える
 export function pendingDeposits({ settings, ledger, legacy }, month, fallback = null) {
@@ -747,7 +747,7 @@ export function pendingDeposits({ settings, ledger, legacy }, month, fallback = 
   return out.sort((a, b) => a.month.localeCompare(b.month));
 }
 
-// 口座ごとの「実際の残高」（入金済みだけ）と「入金した体の残高」（入金待ちを含む）
+// 口座ごとの「実際の残高」（入金済みだけ）と「見込み」（未入金を含む）
 export function savingBalances(ctx, month, fallback = null) {
   const { balance } = currentBalances(ctx);
   const list = pendingDeposits(ctx, month, fallback);

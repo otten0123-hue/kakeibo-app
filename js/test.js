@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=14';
-import * as PS from './payslip.js?v=14';
+import * as C from './calc.js?v=15';
+import * as PS from './payslip.js?v=15';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -215,7 +215,7 @@ function unitTests() {
   const ns2 = C.normalizeSettings({ savings: { monthly: [{ from: '2026-01', amount: 100000 }] } });
   eq('以前の「月々の積立」はイオン銀行の額へ', [ns2.savings.routines.aeon[0].amount, ns2.savings.monthly], [100000, undefined]);
 
-  line('<h2>月々の貯金と入金待ち</h2>');
+  line('<h2>月々の貯金と未入金</h2>');
   const fb = (acc, m) => ({ aeon: 100000, ufj: 30000 }[acc]);
   const svS = { ledgerStartMonth: '2026-11', savings: { routines: { aeon: [{ from: '2026-01', amount: 100000 }] }, months: { '2026-12': { ufj: 0 } }, pendingLegacy: [{ month: '2026-10', account: 'aeon' }] } };
   eq('口座ごとの月々の額（UFJは予定から・12月だけ0）', [C.routineAmount(svS, 'aeon', '2026-12', fb), C.routineAmount(svS, 'ufj', '2026-11', fb), C.routineAmount(svS, 'ufj', '2026-12', fb)], [100000, 30000, 0]);
@@ -223,9 +223,9 @@ function unitTests() {
   const lg = { months: [{ month: '2026-10', aeon: { deposit: 100000 } }] };
   const dep = C.makeDeposit({ account: 'aeon', forMonth: '2026-11', amount: 100000, date: '2026-12-20', settings: svS });
   const pd = C.pendingDeposits({ settings: svS, ledger: [dep], legacy: lg }, '2026-12', fb);
-  eq('入金待ち（11月分のイオンは入金済み）', pd.map((p) => `${p.month}:${p.account}:${p.amount}`).join(','), '2026-10:aeon:100000,2026-11:ufj:30000,2026-12:aeon:100000');
+  eq('未入金（11月分のイオンは入金済み）', pd.map((p) => `${p.month}:${p.account}:${p.amount}`).join(','), '2026-10:aeon:100000,2026-11:ufj:30000,2026-12:aeon:100000');
   const sb = C.savingBalances({ settings: { ...svS, accounts: [{ id: 'aeon', inTotal: true }, { id: 'ufj', inTotal: true }] }, ledger: [dep], legacy: lg }, '2026-12', fb);
-  eq('実際の残高と入金した体の残高（イオン）', [sb.actual.aeon, sb.pending.aeon, sb.book.aeon], [100000, 200000, 300000]);
+  eq('実際の残高と見込み（イオン）', [sb.actual.aeon, sb.pending.aeon, sb.book.aeon], [100000, 200000, 300000]);
   const mvS = { ledgerStartMonth: '2026-12', accounts: ['aeon', 'ufj', 'rakuten'].map((id) => ({ id, inTotal: true })) };
   const mvL = { months: [
     { month: '2026-02', rakuten: { deposit1: 300 }, aeon: { items: [{ amount: -300, memo: '楽天へ' }] } },

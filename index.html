@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <title>家計簿</title>
 </head>
 <body>
@@ -60,7 +60,7 @@
       <!-- 給料 -->
       <section id="view-income" class="view" hidden>
         <section class="card import-card" id="in-import" hidden></section>
-        <section class="card">
+        <section class="card hero">
           <div class="label" id="in-year-label">年収（額面）</div>
           <div class="big" id="in-year-gross">—</div>
           <div id="in-year-sub" class="kvs"></div>
@@ -115,10 +115,10 @@
 
       <!-- 貯蓄 -->
       <section id="view-saving" class="view" hidden>
-        <section class="card">
+        <section class="card hero">
           <div class="label">貯蓄の合計（口座の実際の残高）</div>
           <div class="big" id="sv-total">—</div>
-          <div class="sub" id="sv-total-sub"></div>
+          <div id="sv-total-sub"></div>
           <div id="sv-accounts" class="tbl acc"></div>
           <p class="sub" id="sv-acc-note">口座を押すと「入金済み」や送金を記録できます。</p>
         </section>
@@ -175,10 +175,20 @@
         </section>
         <section class="card">
           <h2>色の見方</h2>
-          <div class="kv"><span>確定した金額・プラス</span><span class="num">黒</span></div>
-          <div class="kv"><span>マイナス・赤字・見立てより多い</span><span class="num ng">赤</span></div>
-          <div class="kv"><span>見立て・予定・まだ入っていない</span><span class="num fc">青</span></div>
-          <div class="kv"><span>記録がなく確認が必要</span><span class="num"><span class="chip">要確認</span></span></div>
+          <div class="legend-tbl">
+            <div class="kv"><span>確定した金額</span><span class="num">黒</span></div>
+            <div class="kv"><span>見立て・予定・未確定・未入金</span><span class="num fc">青</span></div>
+            <div class="kv"><span>マイナス・赤字・対応が必要</span><span class="num ng">赤</span></div>
+          </div>
+          <h2 style="margin-top:12px">状態の印</h2>
+          <div class="legend-tbl">
+            <div class="kv"><span>金額がまだ決まっていない予定額</span><span><span class="st plan">見立て</span></span></div>
+            <div class="kv"><span>金額が決まった（支払日の前）</span><span><span class="st fixed">確定</span></span></div>
+            <div class="kv"><span>支払日を過ぎ、記録がある</span><span><span class="st done">支払い済み</span></span></div>
+            <div class="kv"><span>決まるはずの時期を過ぎたのに記録がない</span><span><span class="st check">要確認</span></span></div>
+            <div class="kv"><span>給料から分けたが、まだ口座に入れていない</span><span><span class="st unpaid">未入金</span></span></div>
+            <div class="kv"><span>口座に入れた</span><span><span class="st done">入金済み</span></span></div>
+          </div>
         </section>
         <p id="s-msg" class="sub"></p>
         <section class="card">
@@ -317,6 +327,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=14"></script>
+  <script type="module" src="js/app.js?v=15"></script>
 </body>
 </html>
