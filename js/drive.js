@@ -191,3 +191,22 @@ export async function writeBytes(parentId, name, bytes, mimeType = 'application/
 export async function trash(fileId) {
   await api(`${DRIVE}/files/${encodeURIComponent(fileId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ trashed: true }) });
 }
+
+// 画像の文字を読む（ドライブのOCR）。画像をGoogleドキュメントに変換して文字だけ取り出し、変換したドキュメントはすぐ消す
+export async function ocrImage(parentId, bytes, mimeType = 'image/png') {
+  const boundary = 'kakeibo' + randomHex();
+  const enc = new TextEncoder();
+  const head = enc.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: '読み取り中（すぐ消えます）', parents: [parentId], mimeType: 'application/vnd.google-apps.document' })}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`);
+  const tail = enc.encode(`\r\n--${boundary}--`);
+  const body = new Uint8Array(head.length + bytes.length + tail.length);
+  body.set(head);
+  body.set(bytes, head.length);
+  body.set(tail, head.length + bytes.length);
+  const res = await api(`${UPLOAD}/files?uploadType=multipart&ocrLanguage=ja&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+  const { id } = await res.json();
+  try {
+    return await (await api(`${DRIVE}/files/${encodeURIComponent(id)}/export?mimeType=text/plain`)).text();
+  } finally {
+    await api(`${DRIVE}/files/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+  }
+}

@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=23';
-import * as PS from './payslip.js?v=23';
+import * as C from './calc.js?v=24';
+import * as PS from './payslip.js?v=24';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -55,6 +55,10 @@ function unitTests() {
     eq("食費の初期値", C.frameDefault("food", {}, "2026-12"), 25000);
     eq("今月だけ外した項目", [C.isHidden({ living: { hidden: { food: [{ from: "2026-12", to: "2026-12" }] } } }, "food", "2026-12"), C.isHidden({ living: { hidden: { food: [{ from: "2026-12", to: "2026-12" }] } } }, "food", "2027-01")], [true, false]);
     const lp = C.livingPlan({ settings: { ledgerStartMonth: "2026-12", tobacco: { prices: [{ from: "2026-12", price: 520 }], packsPerDay: 1 } }, plans: { months: [] }, history: [] }, "2026-12");
+    eq("スクショ: 請求金額の行", C.parseUtilityBill("東邦ガス\nご請求金額\n１２，３４５円\nご使用量 345kWh\n電気料金"), { amount: 12345, how: "label", kind: "elec" });
+    eq("スクショ: 見出しと数字がずれても下3行まで", C.parseUtilityBill("都市ガス\nご請求額\nお支払期限\n2027年1月10日\n6,120円"), { amount: 6120, how: "label", kind: "gas" });
+    eq("スクショ: 見出しがなければいちばん大きい額", C.parseUtilityBill("1,200円\n8,410円\n300円"), { amount: 8410, how: "max", kind: null });
+    eq("スクショ: 額がない", C.parseUtilityBill("東邦ガス\nログイン").amount, null);
     eq("生活費枠の初期値が見立てになる", ["cat", "food", "tobacco"].map((k) => lp.find((x) => x.key === k).amount), [30000, 25000, 16120]);
   }
   {

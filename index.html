@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
   <title>家計簿</title>
 </head>
 <body>
@@ -363,6 +363,11 @@
       </div>
       <div id="i-pay" class="pay-box" hidden>
         <div class="sub list-head">支払いを記録</div>
+        <div id="i-shot" hidden>
+          <button type="button" id="i-shot-btn" class="act"><span data-icon="download"></span>スクショから読む</button>
+          <input type="file" id="i-shot-file" accept="image/*" multiple hidden>
+          <p class="sub" id="i-shot-info"></p>
+        </div>
         <div class="tbl form">
           <label class="tr"><span>金額</span><input id="i-pay-amount" type="text" inputmode="numeric" autocomplete="off"></label>
           <label class="tr"><span>日付</span><input id="i-pay-date" type="date"></label>
@@ -410,6 +415,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=23"></script>
+  <script type="module" src="js/app.js?v=24"></script>
 </body>
 </html>

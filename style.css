@@ -460,3 +460,5 @@ details.srow[open] > summary::after { transform: rotate(45deg); }
 .sbody { padding: 0 0 10px; }
 button.srow-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; color: var(--text); border: none; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0; min-height: 0; font-size: 16px; font-weight: 600; }
 button.srow-btn .ico { width: 18px; height: 18px; color: var(--muted); }
+#i-shot { margin: 6px 0 4px; }
+#i-shot .sub { margin: 6px 0 0; }

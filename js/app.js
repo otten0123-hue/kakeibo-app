@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=23';
-import * as D from './drive.js?v=23';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=23';
-import * as P from './payslip.js?v=23';
+import * as C from './calc.js?v=24';
+import * as D from './drive.js?v=24';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=24';
+import * as P from './payslip.js?v=24';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -366,7 +366,7 @@ function renderLivingMonth(m) {
   // 必ず払うもの
   const fetchBtn = (r) => {
     if (r.rule.fetch === 'mail') return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); fetchBillsNow(ev.currentTarget); } }, icon('download'), 'メールから取得');
-    if (r.rule.fetch === 'mail-image') return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); openItem(r.it, m, null, 'メール・画像からの取得はまだできません。金額を入れてください。'); } }, icon('download'), 'メール・画像から取得');
+    if (r.rule.fetch === 'mail-image') return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); openItem(r.it, m); if (!$('i-shot').hidden) $('i-shot-file').click(); } }, icon('download'), 'スクショから取得');
     if (r.rule.hand) return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); openItem(r.it, m); } }, '手入力');
     return null;
   };
@@ -538,6 +538,8 @@ function openItem(it, month, group = null, note = '') {
   const canPay = !adding && month >= ledgerStart() && month <= thisMonth();
   $('i-pay').hidden = !canPay;
   if (canPay) {
+    $('i-shot').hidden = it.key !== 'gasElec';
+    $('i-shot-info').textContent = '';
     $('i-pay-amount').value = '';
     $('i-pay-date').value = month === thisMonth() ? today() : `${C.addMonths(month, 1)}-${String(startDay() - 1).padStart(2, '0')}`;
     fillSelect($('i-pay-account'), state.settings.accounts.map((a) => [a.id, a.name]), SALARY_CATS.includes(itemCategory(it)) ? 'salary' : 'cash');
@@ -601,6 +603,42 @@ function renderItemPays() {
       renderAll();
       renderItemPays();
     } }, '取り消し'))));
+}
+
+// ガス・電気: スクショ（東邦ガスの画面）をドライブで文字にして、請求額を「支払いを記録」の欄に入れる。記録は確かめてから押す
+async function readShots(files) {
+  const list = [...(files || [])];
+  if (!list.length) return;
+  const info = $('i-shot-info');
+  const btn = $('i-shot-btn');
+  btn.disabled = true;
+  const got = [];
+  try {
+    for (let i = 0; i < list.length; i++) {
+      info.textContent = `読み取り中… ${i + 1}/${list.length}枚（1枚10秒ほど）`;
+      const f = list[i];
+      const text = await D.ocrImage(state.folders.inbox || state.folders.root, new Uint8Array(await f.arrayBuffer()), f.type || 'image/png');
+      got.push(C.parseUtilityBill(text));
+    }
+  } catch (e) {
+    info.textContent = `読み取れませんでした: ${e.message}`;
+    return;
+  } finally {
+    btn.disabled = false;
+    $('i-shot-file').value = '';
+  }
+  const ok = got.filter((g) => g.amount != null);
+  if (!ok.length) {
+    info.textContent = '金額が見つかりませんでした。下の金額に手で入れてください。';
+    return;
+  }
+  const total = ok.reduce((a, g) => a + g.amount, 0);
+  const KIND = { gas: 'ガス', elec: '電気' };
+  const parts = ok.length > 1 ? ok.map((g) => `${KIND[g.kind] || ''}${C.yen(g.amount)}`).join('＋') + '＝' : '';
+  $('i-pay-amount').value = String(total);
+  const due = C.payDue(C.FIXED_ITEMS.find((r) => r.key === 'gasElec'), itemForm.month);
+  if (due) $('i-pay-date').value = due;
+  info.textContent = `読み取った請求額 ${parts}${C.yen(total)}円${got.length > ok.length ? `（${got.length - ok.length}枚は金額が見つからず）` : ''}。画面の額と同じか確かめて「支払いを記録」を押してください。`;
 }
 
 async function saveItemPay() {
@@ -1857,6 +1895,8 @@ function bind() {
   $('lv-fixed-add').addEventListener('click', () => openItem(null, ui.lvMonth, 'fixed'));
   $('lv-record-add').addEventListener('click', () => openEntry(null));
   $('i-pay-save').addEventListener('click', saveItemPay);
+  $('i-shot-btn').addEventListener('click', () => $('i-shot-file').click());
+  $('i-shot-file').addEventListener('change', (ev) => readShots(ev.target.files));
   $('i-bill-save').addEventListener('click', saveBillReimburse);
   $('i-pay-amount').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveItemPay(); } });
   $('home-inbox').addEventListener('click', () => alert('確認待ちの画面は段階3で作ります'));

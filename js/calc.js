@@ -1205,3 +1205,33 @@ export function depositAmount(settings, account, month, fallback = null) {
   if (base == null) return null;
   return base + bonusExtra(settings, account, month);
 }
+
+// ---------- ガス・電気（東邦ガス）のスクショから請求額を読む ----------
+// ドライブのOCRの文字から読む。OCRは見出しと数字の行がずれることがあるので、
+//   1) 「ご請求金額・請求額・お支払い金額・合計」の行か、その下3行までにある「○円」
+//   2) なければ、いちばん大きい「○円」
+// kind は画面に「電気」「ガス」のどちらが出ているか（両方・不明は null）。2枚読んだときの内訳に使う
+export function parseUtilityBill(text) {
+  const norm = String(text || '')
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[，､]/g, ',').replace(/[．]/g, '.').replace(/[￥¥]/g, '');
+  const lines = norm.split(/\r?\n/).map((l) => l.replace(/[\s\u3000]+/g, ''));
+  const yenIn = (l) => [...l.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)円/g)].map((m) => Number(m[1].replace(/,/g, ''))).filter((n) => n > 0 && n < 1000000);
+  const KEY = /ご?請求(金)?額|お支払(い)?(予定)?金額|合計(金額)?/;
+  let amount = null;
+  let how = null;
+  for (let i = 0; i < lines.length && amount == null; i++) {
+    if (!KEY.test(lines[i])) continue;
+    for (let j = i; j <= i + 3 && j < lines.length; j++) {
+      const v = yenIn(lines[j]);
+      if (v.length) { amount = v[0]; how = 'label'; break; }
+    }
+  }
+  if (amount == null) {
+    const all = lines.flatMap(yenIn);
+    if (all.length) { amount = Math.max(...all); how = 'max'; }
+  }
+  const elec = /電気/.test(norm);
+  const gas = /ガス(料金|代|ご使用|使用量)|都市ガス|ガス(\s|$)/.test(norm.replace(/東邦ガス/g, ''));
+  return { amount, how, kind: elec && !gas ? 'elec' : gas && !elec ? 'gas' : null };
+}
