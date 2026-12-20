@@ -206,6 +206,23 @@ export function buildMonthly({ legacy, plans, ledger, settings, payslips }) {
   }
   const months = [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
   applyPayslips(months, payslips, start);
+  // 先の予定の月: 貯金は「月々の額＋賞与の月の上乗せ」（生活費の画面・シミュレーションと同じ額。2026-12-20 決定）
+  const planDep = (acc, mm) => {
+    const r = ((plans && plans.months) || []).find((x) => x.month === mm);
+    if (r) return (r[acc] && r[acc].deposit) || 0;
+    const ps = ((plans && plans.months) || []).filter((x) => x[acc] && x[acc].deposit);
+    return ps.length ? ps[ps.length - 1][acc].deposit : null;
+  };
+  for (const s of months) {
+    if (s.kind !== 'planned' || s.month < start) continue;
+    for (const r of ROUTINE_ACCOUNTS) {
+      const want = depositAmount(settings, r.account, s.month, planDep) || 0;
+      const diff = want - ((s.saving && s.saving[r.account]) || 0);
+      if (!diff) continue;
+      s.saving = { ...s.saving, [r.account]: want };
+      s.flow = { ...s.flow, [r.account]: (s.flow[r.account] || 0) + diff };
+    }
+  }
   attachPay(months);
   // 残高（累計）を付ける。予定の月は見込み
   const bal = { aeon: 0, ufj: 0, rakuten: 0 };

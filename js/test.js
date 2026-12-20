@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=40';
-import * as PS from './payslip.js?v=40';
-import * as XL from './xlsx.js?v=40';
+import * as C from './calc.js?v=41';
+import * as PS from './payslip.js?v=41';
+import * as XL from './xlsx.js?v=41';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -378,6 +378,13 @@ function unitTests() {
 
   // 締め作業の保留
   eq('保留の持ち越しだけ出す', JSON.stringify(C.heldCarries({ living: { closes: { '2026-12': { carry: 184044, choice: 'hold' }, '2026-11': { carry: 1, choice: 'ufj' } } } })), JSON.stringify([{ month: '2026-12', carry: 184044 }]));
+  }
+  // 先の予定の月の貯金は、月々の額＋賞与の月の上乗せ
+  {
+    const pm = C.buildMonthly({ legacy: { months: [] }, plans: { months: [{ month: "2027-05", aeon: { deposit: 110000 } }, { month: "2027-06", aeon: { deposit: 110000 } }] }, ledger: [], settings: { ledgerStartMonth: "2026-12" } });
+    eq("予定の月: 6月はイオン 11万＋20万", pm.find((x) => x.month === "2027-06").saving.aeon, 310000);
+    eq("予定の月: 5月はイオン 11万", pm.find((x) => x.month === "2027-05").saving.aeon, 110000);
+    eq("予定の月: 残高にも上乗せが入る", pm.find((x) => x.month === "2027-06").balance.aeon, 420000);
   }
   // バックアップの xlsx
   eq("CRC32（123456789）", XL.crc32(new TextEncoder().encode("123456789")).toString(16), "cbf43926");
