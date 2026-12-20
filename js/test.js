@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=29';
-import * as PS from './payslip.js?v=29';
+import * as C from './calc.js?v=30';
+import * as PS from './payslip.js?v=30';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -62,6 +62,7 @@ function unitTests() {
     eq("スクショ: 額がない", C.parseUtilityBill("東邦ガス\nログイン").amount, null);
     eq("外した項目を戻す（12月だけ外した→12月から戻す）", C.unhide([{ from: "2026-12", to: "2026-12" }], "2026-12"), []);
     eq("外した項目を戻す（10月からずっと外した→12月から戻す）", C.unhide([{ from: "2026-10", to: null }], "2026-12"), [{ from: "2026-10", to: "2026-11" }]);
+    eq("Excelの暫定予算 16000+24000+2000+25000: 4つ目が猫", C.splitBudget({ total: 67000, parts: [16000, 24000, 2000, 25000] }, "2026-11", {}), { "タバコ": 16000, "小遣い": 24000, "猫": 25000, "食費": 2000 });
     eq("生活費枠の初期値が見立てになる", ["cat", "food", "tobacco"].map((k) => lp.find((x) => x.key === k).amount), [30000, 25000, 16120]);
   }
   {
@@ -93,10 +94,10 @@ function unitTests() {
 
   line('<h2>暫定予算の内訳</h2>');
   const s0 = { tobacco: { packsPerDay: 1, prices: [] } };
-  eq('値段未設定: 元データの内訳どおり', C.splitBudget({ total: 60000, parts: [10000, 20000, 5000, 25000] }, '2026-12', s0),
+  eq('値段未設定: 元データの内訳どおり', C.splitBudget({ total: 60000, parts: [10000, 20000, 25000, 5000] }, '2026-12', s0),
     { 'タバコ': 10000, '小遣い': 20000, '猫': 5000, '食費': 25000 });
   const s1 = { tobacco: { packsPerDay: 1, prices: [{ from: '2020-01', price: 500 }, { from: '2026-10', price: 600 }] } };
-  eq('値段設定あり（2026-12: 600円×31日）', C.splitBudget({ total: 60000, parts: [10000, 20000, 5000, 25000] }, '2026-12', s1),
+  eq('値段設定あり（2026-12: 600円×31日）', C.splitBudget({ total: 60000, parts: [10000, 20000, 25000, 5000] }, '2026-12', s1),
     { 'タバコ': 18600, '小遣い': 11400, '猫': 5000, '食費': 25000 });
   eq('2つ分けの月（2021-02: 500円×28日）', C.splitBudget({ total: 30000, parts: [10000, 20000] }, '2021-02', s1),
     { 'タバコ': 14000, '小遣い': 16000 });
@@ -141,7 +142,7 @@ function unitTests() {
   const f2 = C.forecastMonth(H, '2027-05');
   eq('同じ月がなければ直近の平均', [f2.water.amount, f2.water.basis], [5500, '直近4か月の平均']);
   eq('対象月より後の実績は使わない', C.forecastMonth(H, '2025-01').water.amount, 3500);
-  const ol = C.livingOutlook({ months: H, plans: { months: [{ month: '2027-01', water: 5000, budget: { total: 60000, parts: [10000, 20000, 5000, 25000] } }, { month: '2028-01', water: 3000 }] }, settings: fs }, '2027-01', 13);
+  const ol = C.livingOutlook({ months: H, plans: { months: [{ month: '2027-01', water: 5000, budget: { total: 60000, parts: [10000, 20000, 25000, 5000] } }, { month: '2028-01', water: 3000 }] }, settings: fs }, '2027-01', 13);
   const w = (r) => r.items.find((x) => x.key === 'water');
   eq('予定5,000 / 予測7,000 → 差2,000は「多め」にしない', w(ol[0]).over, false);
   eq('予定3,000 / 予測7,000 → 「多め」', w(ol[12]).over, true);

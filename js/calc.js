@@ -46,8 +46,9 @@ export function splitBudget(budget, month, settings) {
   if (!budget || !budget.total) return {};
   const parts = budget.parts || [budget.total];
   const out = {};
-  const cat = parts[2] || 0;
-  const food = parts[3] || 0;
+  // Excelの式は「タバコ＋小遣い＋食費＋猫」の順（4つ目の25,000が猫: 2026-12-20 ユーザー確認）
+  const food = parts[2] || 0;
+  const cat = parts[3] || 0;
   const base = budget.total - cat - food; // タバコ＋小遣い
   const price = tobaccoPrice(settings, month);
   let tobacco;
