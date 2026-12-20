@@ -1133,10 +1133,11 @@ export function slipDeductions(slips) {
 // ---------- 生活費の「必ず払うもの」（画面案 第2版） ----------
 // 支払日の決まり。next: 会計月の翌月の日。hand: 金額は手入力（メールなどから取れない）
 export const FIXED_ITEMS = [
+  // 並びは支払日の順（会計月は15日から）: 16日 → 26日 → 翌2日 → 翌10日 → 翌12日（2026-12-20 決定。水道の26日はExcelの支払日の行）
   { key: 'mortgage', day: 16, next: false, rule: '16日・給与口座' },
-  { key: 'gasElec', day: 10, next: true, rule: '翌10日', fetch: 'mail-image' },
-  { key: 'water', day: null, next: false, rule: '', hand: true },
+  { key: 'water', day: 26, next: false, rule: '26日', hand: true },
   { key: 'cardTF', day: 2, next: true, rule: '翌2日・メールの請求額', fetch: 'mail' },
+  { key: 'gasElec', day: 10, next: true, rule: '翌10日', fetch: 'mail-image' },
   { key: 'cardOKB', day: 12, next: true, rule: '翌12日', hand: true },
   { key: 'cardUF', day: 12, next: true, rule: '翌12日', hand: true },
 ];

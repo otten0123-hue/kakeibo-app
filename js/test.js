@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=25';
-import * as PS from './payslip.js?v=25';
+import * as C from './calc.js?v=26';
+import * as PS from './payslip.js?v=26';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -34,7 +34,8 @@ function unitTests() {
   {
     const t = "2026-12-20";
     eq("支払日: 当月16日", C.payDue(C.FIXED_ITEMS[0], "2026-12"), "2026-12-16");
-    eq("支払日: 翌月10日", C.payDue(C.FIXED_ITEMS[1], "2026-12"), "2027-01-10");
+    eq("支払日: 翌月10日", C.payDue(C.FIXED_ITEMS.find((r) => r.key === "gasElec"), "2026-12"), "2027-01-10");
+    eq("必ず払うものは支払日の順", C.FIXED_ITEMS.map((r) => C.payDue(r, "2026-12")), ["2026-12-16", "2026-12-26", "2027-01-02", "2027-01-10", "2027-01-12", "2027-01-12"]);
     eq("支払日を過ぎて記録なし＝要確認", C.fixedStatus({ result: 0, plan: 160000, due: "2026-12-16", today: t }), { status: "alert", amount: 160000 });
     eq("支払日の前で記録なし＝見立て", C.fixedStatus({ result: 0, plan: 20146, due: "2027-01-10", today: t }), { status: "plan", amount: 20146 });
     eq("記録あり・支払日の前＝確定", C.fixedStatus({ result: 43387, plan: 43387, due: "2027-01-04", today: t }), { status: "fixed", amount: 43387 });
