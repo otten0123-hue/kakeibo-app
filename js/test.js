@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=43';
-import * as PS from './payslip.js?v=43';
-import * as XL from './xlsx.js?v=43';
+import * as C from './calc.js?v=44';
+import * as PS from './payslip.js?v=44';
+import * as XL from './xlsx.js?v=44';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -385,6 +385,22 @@ function unitTests() {
     eq("予定の月: 6月はイオン 11万＋20万", pm.find((x) => x.month === "2027-06").saving.aeon, 310000);
     eq("予定の月: 5月はイオン 11万", pm.find((x) => x.month === "2027-05").saving.aeon, 110000);
     eq("予定の月: 残高にも上乗せが入る", pm.find((x) => x.month === "2027-06").balance.aeon, 420000);
+  }
+  // 年ごとの貯金: 増えた額＝Excelの「年間貯金額」（S+T+V+X+Z）と同じ。入れた額＝S・AD
+  {
+    const legacy = { months: [
+      { month: '2024-11', aeon: { deposit: 100000 }, ufj: { deposit: 35800 } },
+      { month: '2025-01', aeon: { deposit: 110000, items: [{ col: 'X', amount: -3000000, memo: '' }, { col: 'T', amount: 50000, memo: '' }] }, ufj: { deposit: 35800, items: [{ col: 'AE', amount: -107600, memo: '' }] } },
+      { month: '2025-02', aeon: { deposit: 110000, items: [{ col: 'X', amount: -500000, memo: '' }] }, ufj: { deposit: 35800 }, rakuten: { deposit1: 500000 } },
+    ] };
+    const ms = C.buildMonthly({ legacy, plans: { months: [] }, ledger: [], settings: { ledgerStartMonth: '2026-12' } });
+    const ys = C.savingsByYear(ms, { settings: { ledgerStartMonth: '2026-12' }, legacy, ledger: [] }, 2025);
+    const y25 = ys.find((r) => r.year === 2025);
+    eq('年ごとの貯金: 新しい年が上', ys.map((r) => r.year).join(','), '2025,2024');
+    eq('年ごとの貯金: イオンの増えた額＝S+T+V+X+Z', y25.grow.aeon, 110000 + 50000 - 3000000 + 110000 - 500000);
+    eq('年ごとの貯金: UFJの増えた額は引き出しを引く', y25.grow.ufj, 35800 * 2 - 107600);
+    eq('年ごとの貯金: 楽天への移動は楽天の増えた額', y25.grow.rakuten, 500000);
+    eq('年ごとの貯金: 入れた額は定期・積立だけ', JSON.stringify(y25.put), JSON.stringify({ aeon: 220000, ufj: 71600 }));
   }
   // バックアップの xlsx
   eq("CRC32（123456789）", XL.crc32(new TextEncoder().encode("123456789")).toString(16), "cbf43926");

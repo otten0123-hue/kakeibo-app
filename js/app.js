@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=43';
-import * as D from './drive.js?v=43';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=43';
-import * as P from './payslip.js?v=43';
-import * as XL from './xlsx.js?v=43';
+import * as C from './calc.js?v=44';
+import * as D from './drive.js?v=44';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=44';
+import * as P from './payslip.js?v=44';
+import * as XL from './xlsx.js?v=44';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1267,8 +1267,31 @@ function renderSaving() {
   fill($('sv-line-legend'), h('span', {}, h('i', { style: 'background:#1c1f1d' }), '実績'), h('span', {}, h('i', { class: 'dash' }), `予定（月${C.yen(nextMonthly)}で）`));
 
   renderSavingYear();
+  renderSavingYears();
   if (ui.view === 'history') renderHistory();
   if (ui.view === 'bank') renderBank();
+}
+
+// 年ごとの貯金: 1年で口座がいくら増えたか／いくら入れたかを、年ごと・口座ごとに並べる（新しい年が上）
+function renderSavingYears() {
+  const mode = svUi.syMode || 'grow';
+  for (const b of $('sy-mode').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === mode);
+  const cur = thisMonth().slice(0, 4);
+  const rows = C.savingsByYear(cache.months, { settings: state.settings, legacy: state.legacy, ledger: state.ledger }, cur, planDeposit);
+  const ids = mode === 'grow' ? ['aeon', 'ufj', 'rakuten'] : ['aeon', 'ufj'];
+  const val = (r, id) => (mode === 'grow' ? r.grow[id] : r.put[id]) || 0;
+  const cell = (v) => tn(C.yen(v), v < 0 ? 'ng' : '');
+  const out = [row('th', td('年'), ...ids.map((id) => tn(brandOf(id).short)), tn('合計'))];
+  for (const r of rows) {
+    const tot = ids.reduce((a, id) => a + val(r, id), 0);
+    const label = r.year === Number(cur) ? h('span', {}, `${r.year}`, h('span', { class: 'sub lsub' }, '今年（ここまで）')) : `${r.year}`;
+    out.push(row('', td(label), ...ids.map((id) => cell(val(r, id))), h('b', { class: `num ${tot < 0 ? 'ng' : ''}` }, C.yen(tot))));
+  }
+  $('sv-years').classList.toggle('c3', ids.length === 2);
+  $('sv-years').replaceChildren(...out);
+  $('sv-years-note').textContent = mode === 'grow'
+    ? '増えた額＝その年に口座の残高がいくら増えたか（入れた額＋その他の収入−引き出し・支払い・楽天への移動）。Excelの「年間貯金額」と同じ決め方。合計は資産全体の増えた額'
+    : '入れた額＝定期貯金（イオン）・積立（UFJ）として入れた額。Excelの頃はExcelの列、アプリの月は「確保済み」にした分。引き出した分は引かない';
 }
 
 // 今年の貯金: 口座ごとに見込みと実績（年を切り替えてさかのぼれる）
@@ -2603,6 +2626,7 @@ function bind() {
   $('sv-hero').addEventListener('click', openHistory);
   $('sy-prev').addEventListener('click', () => { svUi.syYear = String(Number(svUi.syYear) - 1); renderSavingYear(); });
   $('sy-next').addEventListener('click', () => { svUi.syYear = String(Number(svUi.syYear) + 1); renderSavingYear(); });
+  for (const b of $('sy-mode').querySelectorAll('button')) b.addEventListener('click', () => { svUi.syMode = b.dataset.v; renderSavingYears(); });
   $('hs-prev').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) - 1); renderHistory(); });
   $('hs-next').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) + 1); renderHistory(); });
   $('bk-prev').addEventListener('click', () => bankStep(-1));

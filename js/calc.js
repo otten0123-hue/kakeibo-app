@@ -1415,3 +1415,24 @@ export function simulateAccounts({ settings }, month, start, toYear, fallback = 
   }
   return rows;
 }
+
+// 年ごとの貯金（貯蓄の画面の「年ごとの貯金」）
+//   put  = 入れた額: 定期貯金・積立として口座へ入れた額（Excelの S・AD 列。アプリの月は「確保済み」にした分）
+//   grow = 増えた額: その年に口座の残高がいくら増えたか（入れた額＋その他の収入−その他の支出−楽天への移動など）。
+//          Excelの合計行の「年間貯金額」（=SUM(S,T,V,X,Z)、イオンの月々の増減の合計）と同じ決め方を、UFJ・楽天にも当てる
+//   予定の月（まだ来ていない月）は入れない
+export function savingsByYear(months, ctx, toYear, fallback = null) {
+  const done = (months || []).filter((s) => s.kind !== 'planned' && s.month.slice(0, 4) <= String(toYear));
+  if (!done.length) return [];
+  const y0 = Number(done[0].month.slice(0, 4));
+  const out = [];
+  for (let y = Number(toYear); y >= y0; y--) {
+    const ms = done.filter((s) => s.month.startsWith(`${y}-`));
+    const grow = { aeon: 0, ufj: 0, rakuten: 0 };
+    for (const s of ms) for (const k of Object.keys(grow)) grow[k] += (s.flow && s.flow[k]) || 0;
+    const ys = yearSavingByAccount(ctx, String(y), fallback);
+    const put = { aeon: ys.aeon ? ys.aeon.actual : 0, ufj: ys.ufj ? ys.ufj.actual : 0 };
+    out.push({ year: y, months: ms.length, put, grow });
+  }
+  return out;
+}

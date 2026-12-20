@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=43">
+  <link rel="stylesheet" href="style.css?v=44">
   <title>家計簿</title>
 </head>
 <body>
@@ -159,6 +159,14 @@
           </div>
           <div id="sv-year" class="tbl sy"></div>
           <p class="sub">見込み＝その年に入れる予定の額（Excelの頃の月はExcelの列、そのあとは月々の額＋賞与の月）。実績＝実際に口座へ入れた額（確保済み）</p>
+        </section>
+        <section class="card" id="sv-years-card">
+          <div class="card-head">
+            <h2>年ごとの貯金</h2>
+            <div class="seg mini" id="sy-mode"><button type="button" data-v="grow" class="active">増えた額</button><button type="button" data-v="put">入れた額</button></div>
+          </div>
+          <div id="sv-years" class="tbl syy"></div>
+          <p class="sub" id="sv-years-note"></p>
         </section>
         <div id="sv-accounts"></div>
         <p class="sub hint">銀行を押すと、その口座の入金・出金の画面</p>
@@ -479,6 +487,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=43"></script>
+  <script type="module" src="js/app.js?v=44"></script>
 </body>
 </html>

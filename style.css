@@ -605,3 +605,10 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
   /* 下のタブは真ん中に寄せる */
   nav.tabs { grid-template-columns: repeat(4, 160px); justify-content: center; }
 }
+
+/* 年ごとの貯金（年 × 口座） */
+.tbl.syy .tr { grid-template-columns: 3.6em repeat(4, minmax(0, 1fr)); gap: 4px; align-items: center; font-size: 13px; }
+.tbl.syy.c3 .tr { grid-template-columns: 3.6em repeat(3, minmax(0, 1fr)); }
+.tbl.syy .tr.th span { font-size: 11px; }
+.tbl.syy .sub.lsub { display: block; font-size: 10px; white-space: normal; line-height: 1.2; }
+.tbl.syy .num { white-space: nowrap; }
