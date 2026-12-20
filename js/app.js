@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=26';
-import * as D from './drive.js?v=26';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=26';
-import * as P from './payslip.js?v=26';
+import * as C from './calc.js?v=27';
+import * as D from './drive.js?v=27';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=27';
+import * as P from './payslip.js?v=27';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -502,6 +502,7 @@ function openItem(it, month, group = null, note = '') {
     if (it.key === 'pocket') info.push('小遣いは、暫定予算の残り（合計 − タバコ・猫・食費）で出している。');
   }
   $('i-info').textContent = info.join(' ');
+  renderRestore(adding, month);
   $('i-reset').hidden = adding || it.custom || !(it.source === 'month' || it.source === 'routine'); // 自分で足した項目は「外す」だけ
   $('i-reset').textContent = '元に戻す';
   const [bOnce, bRoutine] = $('i-scope').querySelectorAll('button');
@@ -618,6 +619,25 @@ async function readShots(files) {
   const due = C.payDue(C.FIXED_ITEMS.find((r) => r.key === 'gasElec'), itemForm.month);
   if (due) $('i-pay-date').value = due;
   info.textContent = `読み取った請求額 ${parts}${C.yen(total)}円${got.length > ok.length ? `（${got.length - ok.length}枚は金額が見つからず）` : ''}。画面の額と同じか確かめて「支払いを記録」を押してください。`;
+}
+
+// ＋追加（生活費枠）の画面: その月に外している、最初からある項目を「戻す」ボタンで出す
+function renderRestore(adding, month) {
+  const box = $('i-restore');
+  const lv = (state.settings.living && state.settings.living.hidden) || {};
+  const defs = adding && itemForm.group !== 'fixed' ? C.livingItemDefs(state.settings, month).filter((d) => !d.custom && C.isHidden(state.settings, d.key, month)) : [];
+  box.hidden = !defs.length;
+  if (!defs.length) { box.replaceChildren(); return; }
+  box.replaceChildren(h('div', { class: 'sub list-head' }, '外した項目を戻す'),
+    ...defs.filter((d) => lv[d.key]).map((d) => h('button', { type: 'button', class: 'act', onclick: () => restoreItem(d.key, month) }, icon('plus'), `${d.name}を戻す`)));
+}
+async function restoreItem(key, month) {
+  const s = clone(state.settings);
+  const hd = s.living.hidden;
+  const rest = C.unhide(hd[key], month);
+  if (rest.length) hd[key] = rest; else delete hd[key];
+  await saveSettingsAndRender(s);
+  $('item-dialog').close();
 }
 
 async function saveItemPay() {

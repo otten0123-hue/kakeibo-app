@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=26';
-import * as PS from './payslip.js?v=26';
+import * as C from './calc.js?v=27';
+import * as PS from './payslip.js?v=27';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -60,6 +60,8 @@ function unitTests() {
     eq("スクショ: 見出しと数字がずれても下3行まで", C.parseUtilityBill("都市ガス\nご請求額\nお支払期限\n2027年1月10日\n6,120円"), { amount: 6120, how: "label", kind: "gas" });
     eq("スクショ: 見出しがなければいちばん大きい額", C.parseUtilityBill("1,200円\n8,410円\n300円"), { amount: 8410, how: "max", kind: null });
     eq("スクショ: 額がない", C.parseUtilityBill("東邦ガス\nログイン").amount, null);
+    eq("外した項目を戻す（12月だけ外した→12月から戻す）", C.unhide([{ from: "2026-12", to: "2026-12" }], "2026-12"), []);
+    eq("外した項目を戻す（10月からずっと外した→12月から戻す）", C.unhide([{ from: "2026-10", to: null }], "2026-12"), [{ from: "2026-10", to: "2026-11" }]);
     eq("生活費枠の初期値が見立てになる", ["cat", "food", "tobacco"].map((k) => lp.find((x) => x.key === k).amount), [30000, 25000, 16120]);
   }
   {

@@ -1236,3 +1236,14 @@ export function parseUtilityBill(text) {
   const gas = /ガス(料金|代|ご使用|使用量)|都市ガス|ガス(\s|$)/.test(norm.replace(/東邦ガス/g, ''));
   return { amount, how, kind: elec && !gas ? 'elec' : gas && !elec ? 'gas' : null };
 }
+
+// 外した項目を、その月から戻す（それより前の月は外したまま）
+export function unhide(hiddenList, month) {
+  const out = [];
+  for (const h of hiddenList || []) {
+    if (h.from >= month) continue; // その月から先の「外す」は消す
+    if (h.to && h.to < month) { out.push(h); continue; }
+    out.push({ from: h.from, to: addMonths(month, -1) });
+  }
+  return out;
+}
