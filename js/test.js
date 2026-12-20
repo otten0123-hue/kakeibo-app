@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=46';
-import * as PS from './payslip.js?v=46';
-import * as XL from './xlsx.js?v=46';
+import * as C from './calc.js?v=47';
+import * as PS from './payslip.js?v=47';
+import * as XL from './xlsx.js?v=47';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -386,24 +386,20 @@ function unitTests() {
     eq("予定の月: 5月はイオン 11万", pm.find((x) => x.month === "2027-05").saving.aeon, 110000);
     eq("予定の月: 残高にも上乗せが入る", pm.find((x) => x.month === "2027-06").balance.aeon, 420000);
   }
-  // 年ごとの貯金: 増えた額＝Excelの「年間貯金額」（S+T+V+X+Z）と同じ。入れた額＝S・AD
+  // 年ごとの貯金: Excelの合計の行（T＝SUM(S,T,V,X,Z)、AD、AE＋AG＋AI）と同じ
   {
     const legacy = { months: [
       { month: '2024-11', aeon: { deposit: 100000 }, ufj: { deposit: 35800 } },
-      { month: '2025-01', aeon: { deposit: 110000, items: [{ col: 'X', amount: -3000000, memo: '' }, { col: 'T', amount: 50000, memo: '' }] }, ufj: { deposit: 35800, items: [{ col: 'AE', amount: -107600, memo: '' }] } },
+      { month: '2025-01', aeon: { deposit: 110000, items: [{ col: 'X', amount: -3000000, memo: '' }, { col: 'T', amount: 50000, memo: '' }] }, ufj: { deposit: 35800, items: [{ col: 'AE', amount: -107600, memo: '' }, { col: 'AG', amount: 896, memo: '' }] } },
       { month: '2025-02', aeon: { deposit: 110000, items: [{ col: 'X', amount: -500000, memo: '' }] }, ufj: { deposit: 35800 }, rakuten: { deposit1: 500000 } },
     ] };
     const ms = C.buildMonthly({ legacy, plans: { months: [] }, ledger: [], settings: { ledgerStartMonth: '2026-12' } });
-    const ctx = { settings: { ledgerStartMonth: '2026-12' }, legacy, ledger: [] };
-    const ys = C.savingsByYear(ms, ctx, 2025, null, C.savingMoves(ctx));
+    const ys = C.savingsByYear(ms, 2025);
     const y25 = ys.find((r) => r.year === 2025);
     eq('年ごとの貯金: 新しい年が上', ys.map((r) => r.year).join(','), '2025,2024');
-    eq('年ごとの貯金: イオンの増えた額＝S+T+V+X+Z（楽天へ移した分は引かない）', y25.grow.aeon, 110000 + 50000 - 3000000 + 110000);
-    eq('年ごとの貯金: UFJの増えた額は引き出しを引く', y25.grow.ufj, 35800 * 2 - 107600);
-    eq('年ごとの貯金: 楽天へ移した分は楽天の増えた額に入れない', y25.grow.rakuten, 0);
-    eq('年ごとの貯金: 移した額は残す', JSON.stringify(y25.moved), JSON.stringify({ rakuten: { aeon: 500000 } }));
-    eq('年ごとの貯金: 合計は残高の増え方と同じ', y25.grow.aeon + y25.grow.ufj + y25.grow.rakuten, 110000 + 50000 - 3000000 + 110000 - 500000 + 35800 * 2 - 107600 + 500000);
-    eq('年ごとの貯金: 入れた額は定期・積立だけ', JSON.stringify(y25.put), JSON.stringify({ aeon: 220000, ufj: 71600 }));
+    eq('年ごとの貯金: イオン年間貯金額＝S+T+V+X+Z（楽天へ移した分も引く）', y25.aeon, 110000 + 50000 - 3000000 + 110000 - 500000);
+    eq('年ごとの貯金: UFJ定期貯金＝AD', y25.ufjDep, 71600);
+    eq('年ごとの貯金: UFJ支出＝AE+AG+AI', y25.ufjOut, -107600 + 896);
   }
   // バックアップの xlsx
   eq("CRC32（123456789）", XL.crc32(new TextEncoder().encode("123456789")).toString(16), "cbf43926");

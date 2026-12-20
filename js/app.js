@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=46';
-import * as D from './drive.js?v=46';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=46';
-import * as P from './payslip.js?v=46';
-import * as XL from './xlsx.js?v=46';
+import * as C from './calc.js?v=47';
+import * as D from './drive.js?v=47';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=47';
+import * as P from './payslip.js?v=47';
+import * as XL from './xlsx.js?v=47';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1272,37 +1272,19 @@ function renderSaving() {
   if (ui.view === 'bank') renderBank();
 }
 
-// 年ごとの貯金: 1年で口座がいくら増えたか／いくら入れたかを、年ごと・口座ごとに並べる（新しい年が上）
+// 年ごとの貯金: Excelの各年の「合計」の行と同じ値（イオン年間貯金額・UFJ定期貯金・UFJ支出）。新しい年が上
 function renderSavingYears() {
-  const mode = svUi.syMode || 'grow';
-  for (const b of $('sy-mode').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === mode);
   const cur = thisMonth().slice(0, 4);
-  const rows = C.savingsByYear(cache.months, { settings: state.settings, legacy: state.legacy, ledger: state.ledger }, cur, planDeposit, cache.moves);
+  const rows = C.savingsByYear(cache.months, cur);
   // 貯金の記録がまだない古い年（すべて0円）は出さない
-  const empty = (r) => ['aeon', 'ufj', 'rakuten'].every((k) => !r.grow[k]) && !r.put.aeon && !r.put.ufj;
-  while (rows.length > 1 && empty(rows[rows.length - 1])) rows.pop();
-  const ids = mode === 'grow' ? ['aeon', 'ufj', 'rakuten'] : ['aeon', 'ufj'];
-  const val = (r, id) => (mode === 'grow' ? r.grow[id] : r.put[id]) || 0;
-  const man = (v) => (v % 10000 === 0 ? `${v / 10000}万` : C.yen(v));
-  // 楽天証券などへ移した分は、移した先の欄の下に「イオンから150万」のように添える（増えた額には入れない）
-  const cell = (r, id) => {
-    const v = val(r, id);
-    const mv = mode === 'grow' && r.moved && r.moved[id];
-    if (!mv) return tn(C.yen(v), v < 0 ? 'ng' : '');
-    const note = Object.entries(mv).map(([k, a]) => `${brandOf(k).short}から${man(a)}`).join('・');
-    return h('span', { class: `num ${v < 0 ? 'ng' : ''}` }, C.yen(v), h('span', { class: 'sub lsub mv' }, `移した ${note}`));
-  };
-  const out = [row('th', td('年'), ...ids.map((id) => tn(brandOf(id).short)), tn('合計'))];
+  while (rows.length > 1 && !rows[rows.length - 1].aeon && !rows[rows.length - 1].ufjDep && !rows[rows.length - 1].ufjOut) rows.pop();
+  const cell = (v) => tn(C.yen(v), v < 0 ? 'ng' : '');
+  const out = [row('th', td('年'), tn('イオン 年間貯金額'), tn('UFJ 定期貯金'), tn('UFJ 支出'))];
   for (const r of rows) {
-    const tot = ids.reduce((a, id) => a + val(r, id), 0);
     const label = r.year === Number(cur) ? h('span', {}, `${r.year}`, h('span', { class: 'sub lsub' }, '今年（ここまで）')) : `${r.year}`;
-    out.push(row('', td(label), ...ids.map((id) => cell(r, id)), h('b', { class: `num ${tot < 0 ? 'ng' : ''}` }, C.yen(tot))));
+    out.push(row('', td(label), cell(r.aeon), cell(r.ufjDep), cell(r.ufjOut)));
   }
-  $('sv-years').classList.toggle('c3', ids.length === 2);
   $('sv-years').replaceChildren(...out);
-  $('sv-years-note').textContent = mode === 'grow'
-    ? '増えた額＝その年に貯金がいくら増えたか（入れた額＋その他の収入−引き出し・支払い）。楽天証券へ移した分は置き場所を変えただけなので、元の銀行の貯金のまま数える（楽天の欄は運用の増減だけ）。合計は資産全体の増えた額'
-    : '入れた額＝定期貯金（イオン）・積立（UFJ）として入れた額。Excelの頃はExcelの列、アプリの月は「確保済み」にした分。引き出した分は引かない';
 }
 
 // 今年の貯金: 口座ごとに見込みと実績（年を切り替えてさかのぼれる）
@@ -2637,7 +2619,6 @@ function bind() {
   $('sv-hero').addEventListener('click', openHistory);
   $('sy-prev').addEventListener('click', () => { svUi.syYear = String(Number(svUi.syYear) - 1); renderSavingYear(); });
   $('sy-next').addEventListener('click', () => { svUi.syYear = String(Number(svUi.syYear) + 1); renderSavingYear(); });
-  for (const b of $('sy-mode').querySelectorAll('button')) b.addEventListener('click', () => { svUi.syMode = b.dataset.v; renderSavingYears(); });
   $('hs-prev').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) - 1); renderHistory(); });
   $('hs-next').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) + 1); renderHistory(); });
   $('bk-prev').addEventListener('click', () => bankStep(-1));

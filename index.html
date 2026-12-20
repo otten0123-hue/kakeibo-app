@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=46">
+  <link rel="stylesheet" href="style.css?v=47">
   <title>家計簿</title>
 </head>
 <body>
@@ -163,10 +163,9 @@
         <section class="card" id="sv-years-card">
           <div class="card-head">
             <h2>年ごとの貯金</h2>
-            <div class="seg mini" id="sy-mode"><button type="button" data-v="grow" class="active">増えた額</button><button type="button" data-v="put">入れた額</button></div>
           </div>
-          <div id="sv-years" class="tbl syy"></div>
-          <p class="sub" id="sv-years-note"></p>
+          <div id="sv-years" class="tbl syy c3"></div>
+          <p class="sub">Excelの各年の「合計」の行と同じ値。イオン年間貯金額＝S・T・V・X・Z列の合計、UFJ定期貯金＝AD列、UFJ支出＝AE・AG・AI列の合計。12月からはアプリの記録</p>
         </section>
         <div id="sv-accounts"></div>
         <p class="sub hint">銀行を押すと、その口座の入金・出金の画面</p>
@@ -487,6 +486,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=46"></script>
+  <script type="module" src="js/app.js?v=47"></script>
 </body>
 </html>
