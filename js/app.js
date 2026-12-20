@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=48';
-import * as D from './drive.js?v=48';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem } from './store.js?v=48';
-import * as P from './payslip.js?v=48';
-import * as XL from './xlsx.js?v=48';
+import * as C from './calc.js?v=49';
+import * as D from './drive.js?v=49';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem } from './store.js?v=49';
+import * as P from './payslip.js?v=49';
+import * as XL from './xlsx.js?v=49';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));

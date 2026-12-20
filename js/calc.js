@@ -1434,7 +1434,7 @@ export function aeonYear({ months, legacy, ledger, moves, settings }, year) {
     } else {
       for (const e of (ledger || []).filter((x) => x.account === 'aeon' && x.month === s.month && (x.status || 'actual') === 'actual')) {
         const dep = e.type === 'deposit';
-        lines.push({ src: 'ledger', id: e.id, label: dep ? '定期貯金' : e.memo || e.category || '', memo: e.memo || '', amount: e.amount, dep });
+        lines.push({ src: 'ledger', id: e.id, label: dep ? (/賞与/.test(e.memo || '') ? '賞与' : '定期貯金') : e.memo || e.category || '', memo: e.memo || '', amount: e.amount, dep });
       }
     }
     return { month: s.month, balance: (s.balance && s.balance.aeon) || 0, flow: (s.flow && s.flow.aeon) || 0, lines };

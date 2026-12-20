@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=48';
-import * as PS from './payslip.js?v=48';
-import * as XL from './xlsx.js?v=48';
+import * as C from './calc.js?v=49';
+import * as PS from './payslip.js?v=49';
+import * as XL from './xlsx.js?v=49';
 
 const out = document.getElementById('out');
 let pass = 0;
