@@ -612,3 +612,4 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
 .tbl.syy .tr.th span { font-size: 11px; }
 .tbl.syy .sub.lsub { display: block; font-size: 10px; white-space: normal; line-height: 1.2; }
 .tbl.syy .num { white-space: nowrap; }
+.tbl.syy .sub.lsub.mv { color: var(--muted); white-space: normal; }

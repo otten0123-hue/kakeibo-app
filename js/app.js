@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=45';
-import * as D from './drive.js?v=45';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=45';
-import * as P from './payslip.js?v=45';
-import * as XL from './xlsx.js?v=45';
+import * as C from './calc.js?v=46';
+import * as D from './drive.js?v=46';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=46';
+import * as P from './payslip.js?v=46';
+import * as XL from './xlsx.js?v=46';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1277,23 +1277,31 @@ function renderSavingYears() {
   const mode = svUi.syMode || 'grow';
   for (const b of $('sy-mode').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === mode);
   const cur = thisMonth().slice(0, 4);
-  const rows = C.savingsByYear(cache.months, { settings: state.settings, legacy: state.legacy, ledger: state.ledger }, cur, planDeposit);
+  const rows = C.savingsByYear(cache.months, { settings: state.settings, legacy: state.legacy, ledger: state.ledger }, cur, planDeposit, cache.moves);
   // 貯金の記録がまだない古い年（すべて0円）は出さない
   const empty = (r) => ['aeon', 'ufj', 'rakuten'].every((k) => !r.grow[k]) && !r.put.aeon && !r.put.ufj;
   while (rows.length > 1 && empty(rows[rows.length - 1])) rows.pop();
   const ids = mode === 'grow' ? ['aeon', 'ufj', 'rakuten'] : ['aeon', 'ufj'];
   const val = (r, id) => (mode === 'grow' ? r.grow[id] : r.put[id]) || 0;
-  const cell = (v) => tn(C.yen(v), v < 0 ? 'ng' : '');
+  const man = (v) => (v % 10000 === 0 ? `${v / 10000}万` : C.yen(v));
+  // 楽天証券などへ移した分は、移した先の欄の下に「イオンから150万」のように添える（増えた額には入れない）
+  const cell = (r, id) => {
+    const v = val(r, id);
+    const mv = mode === 'grow' && r.moved && r.moved[id];
+    if (!mv) return tn(C.yen(v), v < 0 ? 'ng' : '');
+    const note = Object.entries(mv).map(([k, a]) => `${brandOf(k).short}から${man(a)}`).join('・');
+    return h('span', { class: `num ${v < 0 ? 'ng' : ''}` }, C.yen(v), h('span', { class: 'sub lsub mv' }, `移した ${note}`));
+  };
   const out = [row('th', td('年'), ...ids.map((id) => tn(brandOf(id).short)), tn('合計'))];
   for (const r of rows) {
     const tot = ids.reduce((a, id) => a + val(r, id), 0);
     const label = r.year === Number(cur) ? h('span', {}, `${r.year}`, h('span', { class: 'sub lsub' }, '今年（ここまで）')) : `${r.year}`;
-    out.push(row('', td(label), ...ids.map((id) => cell(val(r, id))), h('b', { class: `num ${tot < 0 ? 'ng' : ''}` }, C.yen(tot))));
+    out.push(row('', td(label), ...ids.map((id) => cell(r, id)), h('b', { class: `num ${tot < 0 ? 'ng' : ''}` }, C.yen(tot))));
   }
   $('sv-years').classList.toggle('c3', ids.length === 2);
   $('sv-years').replaceChildren(...out);
   $('sv-years-note').textContent = mode === 'grow'
-    ? '増えた額＝その年に口座の残高がいくら増えたか（入れた額＋その他の収入−引き出し・支払い・楽天への移動）。Excelの「年間貯金額」と同じ決め方。合計は資産全体の増えた額'
+    ? '増えた額＝その年に貯金がいくら増えたか（入れた額＋その他の収入−引き出し・支払い）。楽天証券へ移した分は置き場所を変えただけなので、元の銀行の貯金のまま数える（楽天の欄は運用の増減だけ）。合計は資産全体の増えた額'
     : '入れた額＝定期貯金（イオン）・積立（UFJ）として入れた額。Excelの頃はExcelの列、アプリの月は「確保済み」にした分。引き出した分は引かない';
 }
 

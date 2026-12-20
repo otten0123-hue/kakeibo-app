@@ -1420,8 +1420,10 @@ export function simulateAccounts({ settings }, month, start, toYear, fallback = 
 //   put  = 入れた額: 定期貯金・積立として口座へ入れた額（Excelの S・AD 列。アプリの月は「確保済み」にした分）
 //   grow = 増えた額: その年に口座の残高がいくら増えたか（入れた額＋その他の収入−その他の支出−楽天への移動など）。
 //          Excelの合計行の「年間貯金額」（=SUM(S,T,V,X,Z)、イオンの月々の増減の合計）と同じ決め方を、UFJ・楽天にも当てる
+//   moves = 口座どうしの移動（イオン→楽天証券など）。置き場所を変えただけなので、増えた額では
+//          送った口座の減りに数えず、受けた口座の増えにも数えない（合計は変わらない）。moved に年ごとの額を残す
 //   予定の月（まだ来ていない月）は入れない
-export function savingsByYear(months, ctx, toYear, fallback = null) {
+export function savingsByYear(months, ctx, toYear, fallback = null, moves = []) {
   const done = (months || []).filter((s) => s.kind !== 'planned' && s.month.slice(0, 4) <= String(toYear));
   if (!done.length) return [];
   const y0 = Number(done[0].month.slice(0, 4));
@@ -1430,9 +1432,16 @@ export function savingsByYear(months, ctx, toYear, fallback = null) {
     const ms = done.filter((s) => s.month.startsWith(`${y}-`));
     const grow = { aeon: 0, ufj: 0, rakuten: 0 };
     for (const s of ms) for (const k of Object.keys(grow)) grow[k] += (s.flow && s.flow[k]) || 0;
+    const moved = {};
+    for (const mv of (moves || []).filter((x) => x.month.startsWith(`${y}-`) && x.month <= done[done.length - 1].month)) {
+      grow[mv.from] = (grow[mv.from] || 0) + mv.amount;
+      grow[mv.to] = (grow[mv.to] || 0) - mv.amount;
+      moved[mv.to] = moved[mv.to] || {};
+      moved[mv.to][mv.from] = (moved[mv.to][mv.from] || 0) + mv.amount;
+    }
     const ys = yearSavingByAccount(ctx, String(y), fallback);
     const put = { aeon: ys.aeon ? ys.aeon.actual : 0, ufj: ys.ufj ? ys.ufj.actual : 0 };
-    out.push({ year: y, months: ms.length, put, grow });
+    out.push({ year: y, months: ms.length, put, grow, moved });
   }
   return out;
 }
