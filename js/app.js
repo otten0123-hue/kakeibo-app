@@ -1,15 +1,16 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=16';
-import * as D from './drive.js?v=16';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=16';
-import * as P from './payslip.js?v=16';
+import * as C from './calc.js?v=17';
+import * as D from './drive.js?v=17';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=17';
+import * as P from './payslip.js?v=17';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
 const VIEWS = { income: '給料', living: '生活費', saving: '貯蓄', settings: '設定' };
-const ui = { view: 'living', lvMonth: null, inYear: null, inMode: 'table', svMode: 'table' };
+const VIEW_ICONS = { income: 'wallet', living: 'home', saving: 'bank', settings: 'sliders' };
+const ui = { view: 'living', lvMonth: null, inYear: null, inView: 'year', inMode: 'chart', svMode: 'table' };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 // 表 ⇔ グラフ の切り替え
@@ -50,6 +51,13 @@ const ICONS = {
   bank: ['M3.5 9L12 4.5 20.5 9', 'M5.5 10.5v6.5', 'M10 10.5v6.5', 'M14 10.5v6.5', 'M18.5 10.5v6.5', 'M3.5 20h17'],
   sliders: ['M4 7h10', 'M18 7h2', 'M16 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4', 'M4 17h4', 'M12 17h8', 'M10 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4'],
   alert: ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17', 'M12 8v5', 'M12 16h.01'],
+  calendar: ['M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M3 10h18', 'M8 3v4', 'M16 3v4'],
+  bars: ['M6 20V10', 'M12 20V4', 'M18 20v-7'],
+  line: ['M3 20h18', 'M5 16l4-5 4 3 6-8'],
+  receipt: ['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M9 8h6', 'M9 12h6'],
+  basket: ['M4 9h16l-2 11H6z', 'M9 9l3-5 3 5'],
+  download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
+  pencil: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
 };
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -189,7 +197,7 @@ function setView(v) {
   ui.view = v;
   for (const k of Object.keys(VIEWS)) $('view-' + k).hidden = k !== v;
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.view === v);
-  $('view-title').textContent = VIEWS[v];
+  fill($('view-title'), icon(VIEW_ICONS[v]), VIEWS[v]);
   $('fab').hidden = v === 'settings';
   $('fab').setAttribute('aria-label', v === 'living' ? '項目を追加' : '記録する');
   $('fab').classList.toggle('labeled', v === 'living');
@@ -624,83 +632,188 @@ async function deleteItem() {
 // =====================================================================
 function renderIncome() {
   renderImportCard();
-  const years = C.incomeByYear(cache.months);
   const cy = thisMonth().slice(0, 4);
-  const t = years.find((y) => y.year === cy);
-  const ytd = C.incomeYearToDate(cache.months, cy);
-  const upto = ytd.upto ? Number(ytd.upto.slice(5)) : 0;
-  $('in-year-label').textContent = `${cy}年 年収（額面）${upto && upto < 12 ? `　${upto}月支給分まで` : ''}`;
-  $('in-year-gross').textContent = yen(ytd.gross);
-  const lines = [
-    stats([
-      stat('手取', ytd.hasNet ? C.yen(ytd.net) : '—'),
-      stat('うち賞与', C.yen(ytd.bonus)),
-      stat('手取率', ytd.hasNet && ytd.gross ? pct(ytd.net / ytd.gross) : '—'),
-    ]),
-  ];
-  if (ytd.prevGross != null) {
-    const d = ytd.gross - ytd.prevGross;
-    lines.push(kv(`前年同期比（1〜${upto}月）`, signed(d), '', signCls(d)));
-  }
-  const missing = ytd.missing.map(mShort);
-  if (missing.length) lines.push(kv('まだの月', missing.join('・'), '', 'fc'));
-  if (t && t.gross > ytd.gross) lines.push(kv('予定を含む見込み', yen(t.gross), '', 'fc'));
-  fill($('in-year-sub'), lines);
-
-  // 月別（給料と賞与を別の行に。いつ支給された分かを出す）
-  const list = years.filter((y) => y.year <= cy).reverse();
+  const years = C.incomeByYear(cache.months);
+  const ys = years.filter((y) => y.year <= cy).map((y) => y.year).reverse();
   const yr = ui.inYear;
-  const ys = list.map((y) => y.year);
+  const cmp = ui.inView === 'cmp';
+  for (const b of $('in-view').querySelectorAll('button')) b.classList.toggle('active', (b.dataset.v === 'cmp') === cmp);
+  $('in-months-card').hidden = cmp;
+  $('in-cmp-card').hidden = !cmp;
+  $('in-trend-card').hidden = !cmp;
+  const rows = C.incomeMonths(cache.months, yr);
+  if (cmp) renderIncomeCompare(rows, yr);
+  else renderIncomeYear(rows, yr, cy);
   $('in-year').textContent = `${yr}年`;
-  $('in-prev').disabled = yr <= ys[ys.length - 1];
-  $('in-next').disabled = yr >= ys[0];
-  const pd = startDay();
-  const out = [row('th', td('支給日'), tn('額面'), tn('手取'), tn('手取率'))];
-  for (const r of C.incomeMonths(cache.months, yr)) {
-    const mm = Number(r.month.slice(5));
-    const workM = C.addMonths(r.month, -1);
-    const work = workM.slice(0, 4) !== r.month.slice(0, 4) ? `${workM.slice(0, 4)}年${Number(workM.slice(5))}` : Number(workM.slice(5));
-    const c = r.status === 'actual' ? '' : 'fc';
-    const cls = r.status === 'actual' ? '' : 'pend';
-    const when = (subText) => h('span', { class: c }, `${mm}月${pd}日`, h('div', { class: `sub ${c}` }, subText));
+  $('in-prev').disabled = !ys.length || yr <= ys[ys.length - 1];
+  $('in-next').disabled = !ys.length || yr >= ys[0];
+  renderIncomeMonths(rows, yr);
+  renderIncomeTrend(years, cy);
+}
+
+// 円グラフ（数字だけで組み立てる SVG。ラベルは外の表に出す）
+function donutSvg(parts, size, width, center) {
+  const total = parts.reduce((a, p) => a + p[0], 0) || 1;
+  const r = (size - width) / 2;
+  const c = 2 * Math.PI * r;
+  let off = 0;
+  const arcs = parts.map(([v, col]) => {
+    const len = (v / total) * c;
+    const s = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${width}" stroke-dasharray="${Math.max(len - 1.5, 0)} ${c}" stroke-dashoffset="${-off}" transform="rotate(-90 ${size / 2} ${size / 2})"/>`;
+    off += len;
+    return s;
+  }).join('');
+  const el = h('div', { class: 'donut' });
+  el.innerHTML = `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">${arcs}</svg>`;
+  el.append(center);
+  return el;
+}
+
+// 選んだ年の合計（記録済みの月だけ。予定の月は入れない）
+function incomeTotals(rows) {
+  const act = rows.filter((r) => r.status === 'actual');
+  const t = { gross: 0, net: 0, hasNet: false, salary: 0, salaryN: 0, bonus: 0, bonusN: 0, mixed: 0, months: act.length, slips: [] };
+  for (const r of act) {
+    t.gross += r.gross || 0;
+    if (r.net != null) { t.net += r.net; t.hasNet = true; }
+    if (r.mixed) { t.mixed++; continue; }
+    if (r.salary) { t.salary += r.salary; t.salaryN++; }
+    if (r.bonus) { t.bonus += r.bonus; t.bonusN++; }
+    t.slips.push(...r.slips);
+  }
+  return t;
+}
+
+const COL = { net: '#2f6b55', social: '#8a9a92', tax: '#c9cfc9', other: '#e2e6e1' };
+function renderIncomeYear(rows, yr, cy) {
+  const t = incomeTotals(rows);
+  $('in-year-label').textContent = `${yr}年の年収（額面）`;
+  const ded = t.gross - t.net;
+  // 明細がそろっている年は、引かれた額を社会保険と税金に分ける
+  const withSlip = rows.filter((r) => r.status === 'actual' && r.slips.length).length;
+  const sd = C.slipDeductions(t.slips);
+  const split = t.hasNet && withSlip === t.months && t.months > 0;
+  const parts = !t.hasNet ? [] : split
+    ? [['手取', t.net, 'net'], ['社会保険', sd.social, 'social'], ['税金', sd.tax, 'tax'], ['そのほか', ded - sd.social - sd.tax, 'other']]
+    : [['手取', t.net, 'net'], ['引かれた額', ded, 'social']];
+  const shown = parts.filter((p) => p[1] > 0);
+  const center = h('div', { class: 'donut-c' }, h('div', { class: 'k' }, '手取率'), h('div', { class: 'v' }, t.hasNet && t.gross ? pct(t.net / t.gross) : '—'));
+  fill($('in-hero'),
+    h('div', { class: 'hero-row' },
+      donutSvg(shown.length ? shown.map((p) => [p[1], COL[p[2]]]) : [[1, COL.other]], 124, 22, center),
+      h('div', { class: 'hero-side' },
+        h('div', { class: 'big' }, yen(t.gross)),
+        shown.map((p, i) => h('div', { class: `kv legend-kv${i === 0 ? ' strong-first' : ''}` },
+          h('span', {}, h('i', { class: 'sw', style: `background:${COL[p[2]]}` }), p[0]), h('span', { class: 'num' }, C.yen(p[1])))))),
+    stats([
+      stat(`給料（${t.salaryN}回）`, C.yen(t.salary)),
+      stat(`賞与（${t.bonusN}回）`, C.yen(t.bonus)),
+      stat('支給済み', `${t.months}/12か月`, t.months < 12 && yr === cy ? 'fc' : ''),
+    ]),
+    t.mixed ? h('p', { class: 'sub' }, `給料と賞与を分けられない月が${t.mixed}か月あります（額面・手取には入っています）`) : null);
+}
+
+// 月ごと: 枠＝額面、塗り＝手取。賞与は給料の行の下に別の行
+function renderIncomeMonths(rows, yr) {
+  const now = thisMonth();
+  const max = Math.max(1, ...rows.map((r) => Math.max(r.mixed ? r.gross || 0 : r.salary || 0, r.bonus || 0))) * 1.06;
+  const bar = (g, n, kind, plan) => {
+    const w = (g / max) * 100;
+    const inside = w > 70;
+    return h('span', { class: `mbar ${kind}${plan ? ' plan' : ''}` },
+      h('span', { class: 'g', style: `width:${w.toFixed(2)}%` },
+        n != null ? h('span', { class: 'n', style: `width:${Math.min(100, (n / g) * 100).toFixed(2)}%` }) : null,
+        h('span', { class: 't' }, n != null ? C.yen(n) : '—')),
+      h('span', { class: `gl${inside ? ' in' : ''}`, style: inside ? `right:${(100 - w + 2).toFixed(2)}%` : `left:calc(${w.toFixed(2)}% + 6px)` }, C.yen(g)));
+  };
+  const line = (label, cls, g, n, kind, plan, slips, alert) => {
+    const kids = [
+      h('span', { class: `ml${cls}` }, label),
+      bar(g, n, kind, plan),
+      h('span', { class: `mr num${plan ? ' fc' : ''}${alert ? ' ng' : ''}` }, n != null && g ? pct(n / g) : '—'),
+    ];
+    return slips.length
+      ? h('button', { type: 'button', class: `mrow${kind === 'bonus' ? ' sub-row' : ''}`, onclick: () => openSlips(slips) }, ...kids)
+      : h('div', { class: `mrow${kind === 'bonus' ? ' sub-row' : ''}` }, ...kids);
+  };
+  const out = [];
+  for (const r of rows) {
+    const mm = `${Number(r.month.slice(5))}月`;
+    const nowCls = r.month === now ? ' now' : '';
+    const plan = r.status === 'planned';
     if (r.status === 'none') {
-      out.push(row(cls, when(`${work}月分の給料`), tn('まだ', 'fc'), tn(''), tn('')));
+      out.push(h('div', { class: 'mrow empty' }, h('span', { class: `ml${nowCls}` }, mm), h('span', { class: 'sub' }, 'まだ'), h('span', {})));
       continue;
     }
     if (r.mixed) {
-      out.push(row(cls, when('給料＋賞与（分けられない月）'), tn(C.yen(r.gross), c), tn(r.net == null ? '—' : C.yen(r.net), c), tn(pct(r.rate), c)));
+      out.push(line(mm, nowCls, r.gross, r.net, 'salary', plan, r.slips, false));
+      out.push(h('div', { class: 'mnote sub' }, '給料と賞与の合計（分けられない月）'));
       continue;
     }
-    const salRate = r.bonus ? (r.salaryNet != null ? r.salaryNet / r.salary : null) : r.rate;
-    // 明細がある行は押すと中身を出す
-    const slipRow = (rcls, kind, ...cellsIn) => {
-      const list = r.slips.filter((x) => x.kind === kind);
-      return list.length ? h('button', { type: 'button', class: `tr ${rcls} has-slip`, onclick: () => openSlips(list) }, ...cellsIn) : row(rcls, ...cellsIn);
-    };
-    const salWhen = when(`${work}月分の給料${r.status === 'planned' ? '（予定）' : ''}`);
-    if (r.slips.some((x) => x.kind === 'salary')) salWhen.append(h('span', { class: 'tag k-deposit' }, '明細'));
-    out.push(slipRow(cls, 'salary', salWhen, tn(C.yen(r.salary), c),
-      tn(r.salaryNet == null ? '—' : C.yen(r.salaryNet), c), tn(pct(salRate), r.alert ? 'ng' : c)));
-    if (r.slipFix) out.push(row('note', h('span', { class: 'sub' }, r.slipFix.reimburse
-      ? `Excelは立替経費精算 ${C.yen(r.slipFix.reimburse)} を額面に含めていた（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）。給料にも賞与にも入れず、明細の値で表示`
-      : `Excelの値（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）を明細の値に直して表示`)));
+    out.push(line(mm, nowCls, r.salary, r.salaryNet, 'salary', plan, r.slips.filter((x) => x.kind === 'salary'), r.alert));
+    if (r.slipFix) out.push(h('div', { class: 'mnote sub' }, r.slipFix.reimburse
+      ? `Excelは立替経費精算 ${C.yen(r.slipFix.reimburse)} を額面に含めていた。明細の値で表示`
+      : `Excelの値（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）を明細の値に直して表示`));
     if (r.bonus) {
-      const bRate = r.bonusNet != null ? r.bonusNet / r.bonus : null;
-      const bWhen = h('span', { class: c }, '賞与', h('div', { class: `sub ${c}` }, `${mm}月支給`));
-      if (r.slips.some((x) => x.kind === 'bonus')) bWhen.append(h('span', { class: 'tag k-deposit' }, '明細'));
-      out.push(slipRow(`${cls} bonus`, 'bonus', bWhen, tn(C.yen(r.bonus), c),
-        tn(r.bonusNet == null ? '—' : C.yen(r.bonusNet), c), tn(pct(bRate), c)));
-      if (r.salaryNet == null && r.net != null) out.push(row('note', h('span', { class: 'sub' }, `この月の手取は、給料と賞与の合計で ${C.yen(r.net)}`)));
+      const bn = r.bonusNet != null ? r.bonusNet : null;
+      out.push(line('賞与', ' bonus', r.bonus, bn, 'bonus', plan, r.slips.filter((x) => x.kind === 'bonus'), false));
+      if (bn == null && r.salaryNet == null && r.net != null) out.push(h('div', { class: 'mnote sub' }, `この月の手取は給料と賞与の合計で ${C.yen(r.net)}`));
     }
   }
   $('in-months').replaceChildren(...out);
+}
 
-  // 年ごと。表とグラフを切り替える
+// 比較: 選んだ年と前年を、同じ月どうしで比べる（今年でまだの月は両方から外す）
+function renderIncomeCompare(rows, yr) {
+  const py = String(Number(yr) - 1);
+  const prev = C.incomeMonths(cache.months, py);
+  const pairs = rows.map((r, i) => ({ r, p: prev[i] })).filter(({ r }) => r.status === 'actual');
+  const sumK = (k, side) => pairs.reduce((a, x) => a + ((x[side] && x[side][k]) || 0), 0);
+  const upto = pairs.length ? Number(pairs[pairs.length - 1].r.month.slice(5)) : 0;
+  const cur = sumK('gross', 'r');
+  const old = sumK('gross', 'p');
+  const d = cur - old;
+  $('in-year-label').textContent = upto ? `前年との比較（1〜${upto}月）` : '前年との比較';
+  fill($('in-hero'),
+    stats([stat(`${yr}年 額面`, C.yen(cur)), stat(`${py}年 額面`, old ? C.yen(old) : '—', 'mut')], 'c2'),
+    old ? h('div', { class: 'cmp-big' }, h('span', { class: 'label' }, '前年より'), h('span', { class: `mid num ${signCls(d)}` }, signed(d), h('span', { class: 'sub' }, `（${d >= 0 ? '+' : '−'}${Math.abs((d / old) * 100).toFixed(1)}%）`))) : h('p', { class: 'sub' }, `${py}年の記録がありません`),
+    old ? h('p', { class: 'sub' }, `手取 ${signed(sumK('net', 'r') - sumK('net', 'p'))}／賞与 ${signed(sumK('bonus', 'r') - sumK('bonus', 'p'))}`) : null);
+
+  fill($('in-cmp-legend'), h('span', {}, h('i', { class: 'sw', style: 'background:#2f6b55' }), yr), h('span', {}, h('i', { class: 'sw', style: 'background:#c9cfc9' }), py));
+  // 縦棒（月ごとに前年＝灰、今年＝緑）
+  const max = Math.max(1, ...rows.map((r) => r.gross || 0), ...prev.map((p) => p.gross || 0));
+  const W = 330, H = 120, step = W / 12, bw = Math.min(11, step / 2 - 2);
+  let svg = '';
+  rows.forEach((r, i) => {
+    const x = i * step + step / 2;
+    const ph = ((prev[i].gross || 0) / max) * H;
+    const ch = r.status === 'actual' ? ((r.gross || 0) / max) * H : 0;
+    svg += `<rect x="${(x - bw - 1).toFixed(1)}" y="${(H - ph).toFixed(1)}" width="${bw}" height="${ph.toFixed(1)}" rx="2" fill="#c9cfc9"/>`;
+    svg += `<rect x="${(x + 1).toFixed(1)}" y="${(H - ch).toFixed(1)}" width="${bw}" height="${ch.toFixed(1)}" rx="2" fill="#2f6b55"/>`;
+    svg += `<text x="${x.toFixed(1)}" y="${H + 13}" font-size="10" text-anchor="middle" fill="#6a716c">${i + 1}</text>`;
+  });
+  $('in-cmp-chart').innerHTML = `<svg viewBox="0 0 ${W} ${H + 18}" width="100%" aria-hidden="true">${svg}</svg>`;
+  $('in-cmp-table').replaceChildren(
+    row('th', td('月'), tn(`${yr}年`), tn(`${py}年`), tn('差')),
+    ...rows.map((r, i) => {
+      const p = prev[i];
+      const has = r.status === 'actual';
+      const dd = has && p.gross ? r.gross - p.gross : null;
+      const slips = [...r.slips, ...p.slips];
+      const cells = [td(`${i + 1}月`), tn(has ? C.yen(r.gross) : 'まだ', has ? '' : 'sub'), tn(p.gross ? C.yen(p.gross) : '—', 'muted'), tn(dd == null ? '' : signed(dd), signCls(dd))];
+      return slips.length ? h('button', { type: 'button', class: 'tr', onclick: () => openSlips(slips) }, ...cells) : row('', ...cells);
+    }));
+}
+
+// 年収の推移（比較画面の下）。グラフと表を切り替える。押すとその年を見る
+function renderIncomeTrend(years, cy) {
   setMode('in', ui.inMode);
+  const list = years.filter((y) => y.year <= cy).reverse();
+  const ytd = C.incomeYearToDate(cache.months, cy);
+  const upto = ytd.upto ? Number(ytd.upto.slice(5)) : 0;
   const pick = (y) => () => { ui.inYear = y.year; renderIncome(); };
   const partial = (y) => y.year === cy && upto < 12;
   const yearCell = (y) => h('span', { class: partial(y) ? 'fc' : '' }, y.year, partial(y) ? h('div', { class: 'sub fc' }, `〜${upto}月`) : null);
-  // 今年は記録済みの月だけで出す（予定の月を混ぜない）
   const view = (y) => (y.year === cy ? { gross: ytd.gross, net: ytd.net, bonus: ytd.bonus, rate: ytd.hasNet && ytd.gross ? ytd.net / ytd.gross : null, hasNet: ytd.hasNet } : y);
   $('in-table').replaceChildren(
     row('th', td('年'), tn('額面'), tn('うち賞与'), tn('手取'), tn('手取率')),
@@ -714,7 +827,7 @@ function renderIncome() {
   $('in-chart').replaceChildren(...list.map((y) => {
     const v = view(y);
     const sal = ((v.gross - v.bonus) / max) * 100;
-    return h('button', { type: 'button', class: `ybar${y.year === ui.inYear ? ' sel' : ''}`, title: `${y.year}年 額面 ${yen(v.gross)}（うち賞与 ${yen(v.bonus)}）`, onclick: pick(y) },
+    return h('button', { type: 'button', class: `ybar${y.year === ui.inYear ? ' sel' : ''}`, onclick: pick(y) },
       yearCell(y),
       h('span', { class: 'track' },
         h('span', { class: 'fill salary', style: `width:${sal.toFixed(1)}%` }),
@@ -1571,6 +1684,7 @@ function bind() {
   for (const p of ['in', 'sv']) {
     for (const b of $(`${p}-mode`).querySelectorAll('button')) b.addEventListener('click', () => { ui[`${p}Mode`] = b.dataset.mode; setMode(p, b.dataset.mode); });
   }
+  for (const b of $('in-view').querySelectorAll('button')) b.addEventListener('click', () => { ui.inView = b.dataset.v; renderIncome(); });
   $('in-prev').addEventListener('click', () => { ui.inYear = String(Number(ui.inYear) - 1); renderIncome(); });
   $('in-next').addEventListener('click', () => { ui.inYear = String(Number(ui.inYear) + 1); renderIncome(); });
 

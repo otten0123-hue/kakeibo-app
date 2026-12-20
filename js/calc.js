@@ -1106,3 +1106,20 @@ export function billEntries(bill, ledger, settings, now = new Date()) {
   if (!upsert.length && !remove.length) return { upsert, remove, note: bill.amount <= 0 ? '請求なし' : '記録済み' };
   return { upsert, remove, note: notes.join('、') };
 }
+
+// ---------- 給料の内訳（明細の控除を「社会保険」と「税金」に分ける） ----------
+// 社会保険＝健康保険・介護保険・厚生年金・雇用保険など（名前に「保険」「年金」）
+// 税金＝所得税・住民税・源泉調整（名前に「税」、または源泉調整）。それ以外の控除は other
+export function slipDeductions(slips) {
+  const out = { social: 0, tax: 0, other: 0, slips: 0 };
+  for (const s of slips || []) {
+    out.slips++;
+    for (const d of s.deduct || []) {
+      const a = Number(d.amount) || 0;
+      if (/保険|年金/.test(d.name)) out.social += a;
+      else if (/税/.test(d.name) || d.name === '源泉調整') out.tax += a;
+      else out.other += a;
+    }
+  }
+  return out;
+}

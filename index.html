@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
   <title>家計簿</title>
 </head>
 <body>
@@ -61,25 +61,36 @@
       <section id="view-income" class="view" hidden>
         <section class="card import-card" id="in-import" hidden></section>
         <section class="card hero">
-          <div class="label" id="in-year-label">年収（額面）</div>
-          <div class="big" id="in-year-gross">—</div>
-          <div id="in-year-sub" class="kvs"></div>
-        </section>
-        <section class="card">
           <div class="card-head">
-            <h2>月別</h2>
+            <div class="label" id="in-year-label">年収（額面）</div>
+            <div class="seg mini" id="in-view"><button type="button" data-v="year" class="active">今年</button><button type="button" data-v="cmp">比較</button></div>
+          </div>
+          <div id="in-hero"></div>
+        </section>
+        <section class="card" id="in-months-card">
+          <div class="card-head">
+            <h2 class="ih"><span data-icon="calendar"></span>月ごと（額面と手取）</h2>
             <div class="yearnav">
               <button type="button" class="icon" id="in-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
               <b id="in-year"></b>
               <button type="button" class="icon" id="in-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
             </div>
           </div>
-          <div id="in-months" class="tbl pay"></div>
+          <div class="pay-legend"><span><i class="lg-gross"></i>額面</span><span><i class="lg-net"></i>手取</span><span><i class="lg-bonus"></i>賞与</span><span class="r">手取率</span></div>
+          <div id="in-months" class="mbars"></div>
         </section>
-        <section class="card">
+        <section class="card" id="in-cmp-card" hidden>
           <div class="card-head">
-            <h2>年収の推移</h2>
-            <div class="seg mini" id="in-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div>
+            <h2 class="ih"><span data-icon="bars"></span>月ごと 今年と前年</h2>
+            <div class="legend" id="in-cmp-legend"></div>
+          </div>
+          <div id="in-cmp-chart" class="vchart"></div>
+          <div id="in-cmp-table" class="tbl cmp"></div>
+        </section>
+        <section class="card" id="in-trend-card" hidden>
+          <div class="card-head">
+            <h2 class="ih"><span data-icon="line"></span>年収の推移</h2>
+            <div class="seg mini" id="in-mode"><button type="button" data-mode="chart" class="active">グラフ</button><button type="button" data-mode="table">表</button></div>
           </div>
           <div id="in-table" class="tbl yr"></div>
           <div id="in-chart-wrap" hidden>
@@ -327,6 +338,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=16"></script>
+  <script type="module" src="js/app.js?v=17"></script>
 </body>
 </html>
