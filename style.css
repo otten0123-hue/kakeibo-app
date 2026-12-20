@@ -542,7 +542,7 @@ details.srow > summary.addrow { display: flex; align-items: center; gap: 6px; co
 details.srow > summary.addrow::-webkit-details-marker { display: none; }
 
 /* ===== 画面案 第4版 ===== */
-.gl { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; margin-right: 6px; vertical-align: 1px; }
+.abcd { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; margin-right: 6px; vertical-align: 1px; }
 .sub.lsub { display: block; font-size: 11px; margin: 0; font-weight: 400; }
 .tbl.lv3 .tr.lvnote { grid-template-columns: 1fr; }
 .kv.hk .sub { display: block; font-size: 11px; font-weight: 400; margin: 0; }
