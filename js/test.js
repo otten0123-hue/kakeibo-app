@@ -1,6 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=38';
-import * as PS from './payslip.js?v=38';
+import * as C from './calc.js?v=39';
+import * as PS from './payslip.js?v=39';
+import * as XL from './xlsx.js?v=39';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -377,6 +378,13 @@ function unitTests() {
 
   // 締め作業の保留
   eq('保留の持ち越しだけ出す', JSON.stringify(C.heldCarries({ living: { closes: { '2026-12': { carry: 184044, choice: 'hold' }, '2026-11': { carry: 1, choice: 'ufj' } } } })), JSON.stringify([{ month: '2026-12', carry: 184044 }]));
+  }
+  // バックアップの xlsx
+  eq("CRC32（123456789）", XL.crc32(new TextEncoder().encode("123456789")).toString(16), "cbf43926");
+  {
+    const b = XL.buildXlsx([{ name: "家計簿", rows: [["年", 1], [{ f: "B1*2" }]], freeze: "D4" }]);
+    eq("xlsx は zip（PK）で始まる", String.fromCharCode(b[0], b[1]), "PK");
+    eq("列の記号→番号（AQ）", XL.colIndex("AQ"), 42);
   }
   // 画面案 第4版
   {

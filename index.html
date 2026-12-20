@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="stylesheet" href="style.css?v=39">
   <title>家計簿</title>
 </head>
 <body>
@@ -270,6 +270,12 @@
           <p class="sub">総合計は楽天証券など月々の貯金がない口座の今の残高を含む</p>
         </section>
         <section class="card">
+          <h2>バックアップ</h2>
+          <p class="sub">Excel（家計簿Rev2.xlsx）と同じ列の並びで、ドライブの「家計簿アプリ / backup / 出力」に xlsx を作ります。合計・残高の列は数式で入れるので、開いたときに計算されます。</p>
+          <button type="button" id="s-export" class="full">ドライブにバックアップを出力</button>
+          <p class="sub" id="s-export-msg"></p>
+        </section>
+        <section class="card">
           <h2>そのほか</h2>
           <details class="srow">
             <summary><span class="sl"><b>記録の項目</b><span class="sub">「記録する」で選ぶボタン</span></span><span class="sv" id="st-cats"></span></summary>
@@ -473,6 +479,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=38"></script>
+  <script type="module" src="js/app.js?v=39"></script>
 </body>
 </html>

@@ -1,10 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=38';
-import * as D from './drive.js?v=38';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=38';
-import * as P from './payslip.js?v=38';
+import * as C from './calc.js?v=39';
+import * as D from './drive.js?v=39';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=39';
+import * as P from './payslip.js?v=39';
+import * as XL from './xlsx.js?v=39';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -284,7 +285,8 @@ const ST_CLS = { none: 'done', done: 'done', fixed: 'fixed', alert: 'alert', pla
 const dShort = (d) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8))}` : '—');
 
 // アプリで記録している月: 今月の手取・出ていく額（貯金を含む）・必ず払うもの・生活費枠
-function renderLivingMonth(m) {
+// その月の生活費の中身（画面とバックアップの出力で同じ計算を使う）
+function livingData(m) {
   const s = state.settings;
   const now = today();
   const history = cache.months.filter((x) => x.kind !== 'planned' && x.month < m);
@@ -333,6 +335,11 @@ function renderLivingMonth(m) {
   const sumC = frameRows.reduce((t, f) => t + f.amount, 0) + otherRec;
   const sumD = cashRows.reduce((t, f) => t + f.amount, 0);
   const outTotal = save + sumB + sumC + sumD;
+  return { s, now, items, sumL, result, fixedRows, frameRows, cashRows, otherRec, sv, save, sumB, sumC, sumD, outTotal };
+}
+
+function renderLivingMonth(m) {
+  const { s, now, fixedRows, frameRows, cashRows, otherRec, sv, save, sumB, sumC, sumD, outTotal } = livingData(m);
   const frameBlue = frameRows.some((f) => !f.recorded);
   const unsettled = C.unsettledTotal(fixedRows.map((r) => r.v));
   const inc = cache.months.find((x) => x.month === m);
@@ -2213,6 +2220,176 @@ async function saveBase(key, amount, bonus) {
   }
 }
 
+// =====================================================================
+// バックアップの出力（Excel「家計簿」シートと同じ列の並びの xlsx をドライブへ）
+// =====================================================================
+// 数の内訳（[16000, 24000, ...]）を Excel と同じ「=16000+24000…」の数式にする
+function partsCell(total, parts) {
+  if (total == null) return null;
+  const ps = (parts || []).filter((v) => v != null);
+  if (ps.length >= 2) return { f: ps.map((v, i) => (i && v >= 0 ? `+${v}` : String(v))).join('') };
+  return total;
+}
+// 1か月ぶんの行（列記号 → 値）。Excelの頃の月は元の入力値、アプリの月はアプリの画面と同じ額
+function exportRowExcel(rec) {
+  const o = {};
+  if (!rec) return o;
+  o.D = partsCell(rec.gross, rec.grossParts);
+  o.E = partsCell(rec.net, rec.netParts);
+  if (rec.budget) o.I = partsCell(rec.budget.total, rec.budget.parts);
+  const map = { J: 'hairBody', K: 'water', L: 'gasElec', M: 'cardTF', N: 'cardUF', O: 'cardOKB', P: 'mortgage' };
+  for (const [col, k] of Object.entries(map)) if (rec[k] != null) o[col] = rec[k];
+  const memoCol = (col) => XL.colIndex(col) + 1;
+  if (rec.aeon) {
+    if (rec.aeon.deposit != null) o.S = rec.aeon.deposit;
+    for (const it of rec.aeon.items || []) { o[it.col] = it.amount; if (it.memo) o[colOf(memoCol(it.col))] = it.memo; }
+  }
+  if (rec.ufj) {
+    if (rec.ufj.deposit != null) o.AD = partsCell(rec.ufj.deposit, rec.ufj.depositParts);
+    for (const it of rec.ufj.items || []) { o[it.col] = it.amount; if (it.memo) o[colOf(memoCol(it.col))] = it.memo; }
+  }
+  if (rec.rakuten) {
+    if (rec.rakuten.deposit1) o.AM = rec.rakuten.deposit1;
+    if (rec.rakuten.deposit2) o.AN = rec.rakuten.deposit2;
+    if (rec.rakuten.profit) o.AO = rec.rakuten.profit;
+  }
+  if (rec.notes && rec.notes.length) o.AT = rec.notes.map((n) => `${n.col}: ${n.text}`).join(' / ');
+  return o;
+}
+function colOf(i) {
+  let n = i + 1;
+  let s = '';
+  while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+// 口座の動き（貯金の入金以外）を、Excelの「その他」の列（金額＋右隣の備考）に入れる。列が足りないぶんは最後の列にまとめる
+function putItems(o, items, cols) {
+  if (!items.length) return;
+  const n = Math.min(items.length, cols.length);
+  for (let i = 0; i < n; i++) {
+    const group = i === n - 1 ? items.slice(i) : [items[i]];
+    o[cols[i]] = group.reduce((t, x) => t + x.amount, 0);
+    const memo = group.map((x) => x.memo).filter(Boolean).join('・');
+    if (memo) o[colOf(XL.colIndex(cols[i]) + 1)] = memo;
+  }
+}
+function exportRowApp(m) {
+  const o = {};
+  const inc = cache.months.find((x) => x.month === m);
+  if (inc) {
+    const p = inc.pay;
+    if (inc.gross != null) o.D = p && p.salary && p.bonus && !p.mixed ? { f: `${p.salary}+${p.bonus}` } : inc.gross;
+    if (inc.net != null) o.E = p && p.salaryNet && p.bonusNet ? { f: `${p.salaryNet}+${p.bonusNet}` } : inc.net;
+  }
+  const d = livingData(m);
+  // 暫定予算の列（I）＝生活費枠（髪・整体のほか）。内訳を数式で
+  const frame = d.frameRows.filter((f) => f.it.key !== 'hairBody').map((f) => f.amount);
+  if (d.otherRec) frame.push(d.otherRec);
+  const fsum = frame.reduce((t, v) => t + v, 0);
+  if (frame.length) o.I = partsCell(fsum, frame.length >= 2 ? frame : null);
+  const hb = d.frameRows.find((f) => f.it.key === 'hairBody');
+  if (hb) o.J = hb.amount;
+  const fx = { water: 'K', gasElec: 'L', cardTF: 'M', cardUF: 'N', cardOKB: 'O', mortgage: 'P' };
+  for (const r of d.fixedRows) if (fx[r.it.key]) o[fx[r.it.key]] = r.v.amount || 0;
+  // Excelに列のない項目（自分で足した「必ず払うもの」・現金枠）は AS 列に合計、AT 列に内訳
+  const extra = [...d.fixedRows.filter((r) => !fx[r.it.key]).map((r) => [r.it.name, r.v.amount || 0]), ...d.cashRows.map((f) => [f.it.name, f.amount])].filter(([, v]) => v);
+  if (extra.length) { o.AS = extra.reduce((t, [, v]) => t + v, 0); o.AT = extra.map(([n, v]) => `${n} ${C.yen(v)}`).join('・'); }
+  for (const x of d.sv) { if (x.account === 'aeon') o.S = x.amount; if (x.account === 'ufj') o.AD = x.amount; }
+  const its = (acc) => (d.sumL.items || []).filter((x) => x.account === acc && x.amount);
+  const aeon = its('aeon');
+  putItems(o, aeon.filter((x) => x.amount > 0), ['T', 'V']);
+  putItems(o, aeon.filter((x) => x.amount < 0), ['X', 'Z']);
+  putItems(o, its('ufj'), ['AE', 'AG', 'AI']);
+  for (const x of its('rakuten')) { const col = x.kind === 'internal' ? (o.AM == null ? 'AM' : 'AN') : 'AO'; o[col] = (o[col] || 0) + x.amount; }
+  return o;
+}
+function buildBackupSheets() {
+  const s = state.settings;
+  const start = s.ledgerStartMonth || '9999-12';
+  const legacy = new Map(((state.legacy && state.legacy.months) || []).map((r) => [r.month, r]));
+  const appMonths = new Set([...state.ledger.map((e) => e.month), ...cache.months.map((x) => x.month)].filter((mm) => mm && mm >= start));
+  const plans = ((state.plans && state.plans.months) || []).map((r) => r.month);
+  const allM = [...legacy.keys(), ...appMonths, ...plans].sort();
+  const y0 = Number(allM[0].slice(0, 4));
+  const y1 = Number(allM[allM.length - 1].slice(0, 4));
+  const S = XL.STYLE;
+  const H = (v) => ({ v, s: S.head });
+  const rows = [];
+  const put = (row, col, v) => { row[XL.colIndex(col)] = v; };
+  // 見出し（Excelの1〜3行目と同じ）
+  const r1 = [], r2 = [], r3 = [];
+  for (const [c, v] of Object.entries({ B: '年収管理', H: '家計簿管理（支払）', R: '貯蓄管理（イオン銀行）', AC: '積立貯金（UFJ）', AL: '楽天証券', AM: '入金1', AN: '入金2', AO: '利益確定', AQ: '資産合計', AS: 'アプリで足した項目' })) put(r1, c, H(v));
+  for (const [c, v] of Object.entries({ B: '年', C: '月', D: '額面', E: '手取', F: '％', H: '生活費合計', I: '暫定予算\nタバコ/小遣い/猫/食費', J: '髪/整体', K: '水道', L: 'ガス・電気', M: 'クレカ（TF)', N: 'クレカ(UF)', O: 'クレカ（OKB)', P: '住宅ローン', R: '口座残高', S: '定期貯金', T: 'その他収入1', U: 'その他収入1', V: 'その他収入2', W: 'その他収入2', X: 'その他支出1', Y: 'その他支出1', Z: 'その他支出2', AA: 'その他支出2', AC: '口座残高', AD: '定期貯金', AE: 'その他支出1', AF: 'その他支出1', AG: 'その他支出1', AH: 'その他支出1', AI: 'その他支出2', AJ: 'その他支出2', AL: '口座残高', AS: '金額', AT: '内訳・メモ' })) put(r2, c, H(v));
+  for (const [c, v] of Object.entries({ C: '※振込月', H: '26日', K: '26日', L: '翌10日', M: '翌2日', N: '翌12日', O: '翌12日', P: '16日', T: '収入', U: '備考', V: '収入', W: '備考', X: '支出', Y: '備考', Z: '支出', AA: '備考', AE: '支出', AF: '備考', AG: '支出', AH: '備考', AI: '支出', AJ: '備考' })) put(r3, c, H(v));
+  rows.push(r1, r2, r3);
+  let prev = null; // 前の月の行番号（残高の数式に使う）
+  for (let y = y0; y <= y1; y++) {
+    const first = rows.length + 1;
+    for (let i = 1; i <= 12; i++) {
+      const mm = C.ym(y, i);
+      const r = rows.length + 1;
+      const o = mm < start ? exportRowExcel(legacy.get(mm)) : exportRowApp(mm);
+      const row = [];
+      put(row, 'B', y);
+      put(row, 'C', `${i}月`);
+      for (const [c, v] of Object.entries(o)) if (v != null && v !== '') put(row, c, v);
+      put(row, 'F', { f: `IF(N(D${r})=0,"",E${r}/D${r})`, s: S.pct });
+      put(row, 'H', { f: `SUM(I${r}:P${r})+S${r}+AD${r}+AS${r}`, s: S.num });
+      put(row, 'R', { f: `${prev ? `R${prev}+` : ''}S${r}+T${r}+V${r}+X${r}+Z${r}`, s: S.num });
+      put(row, 'AC', { f: `SUM(AD${r}:AJ${r})${prev ? `+AC${prev}` : ''}`, s: S.num });
+      put(row, 'AL', { f: `${prev ? `AL${prev}+` : ''}AM${r}+AO${r}+AN${r}`, s: S.num });
+      put(row, 'AQ', { f: `R${r}+AC${r}+AL${r}`, s: S.num });
+      if (mm >= start && mm > thisMonth()) put(row, 'AU', { v: '予定', s: S.gray });
+      rows.push(row);
+      prev = r;
+    }
+    const last = rows.length;
+    const r = last + 1;
+    const sumRow = [];
+    put(sumRow, 'B', { v: y, s: S.sumText });
+    put(sumRow, 'C', { v: '合計', s: S.sumText });
+    for (const c of ['D', 'E', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'AD', 'AE', 'AG', 'AI', 'AS']) put(sumRow, c, { f: `SUM(${c}${first}:${c}${last})`, s: S.sumNum });
+    put(sumRow, 'F', { f: `IF(N(D${r})=0,"",E${r}/D${r})`, s: S.pct });
+    put(sumRow, 'S', { v: '年間貯金額', s: S.sumText });
+    put(sumRow, 'T', { f: `SUM(S${first}:S${last},T${first}:T${last},Z${first}:Z${last},V${first}:V${last},X${first}:X${last})`, s: S.sumNum });
+    rows.push(sumRow);
+  }
+  const widths = [];
+  widths[0] = 2.6; widths[1] = 5.8; widths[2] = 8.7; widths[3] = 12.3; widths[4] = 12; widths[5] = 7; widths[6] = 1.6;
+  for (let i = 7; i <= 42; i++) widths[i] = 12.6;
+  for (const c of ['Q', 'AB', 'AK', 'AP', 'AR']) widths[XL.colIndex(c)] = 1.6;
+  widths[XL.colIndex('AT')] = 40;
+  // 2枚目: アプリの記録（全部）
+  const TYPE = { expense: '支出', income: '収入', transfer: '振替', deposit: '貯金の入金' };
+  const led = [...state.ledger].sort((a, b) => (a.date + (a.createdAt || '')).localeCompare(b.date + (b.createdAt || '')));
+  const rows2 = [['日付', '会計月', '種類', 'カテゴリ', '口座', '金額', 'メモ', '状態'].map(H),
+    ...led.map((e) => [e.date, e.month, TYPE[e.type] || e.type, e.category || '', accountName(e.account), e.amount, e.memo || '', (e.status || 'actual') === 'actual' ? '' : '予定'])];
+  return [
+    { name: '家計簿', rows, cols: widths, freeze: 'D4' },
+    { name: '記録（アプリ）', rows: rows2, cols: [12, 9, 10, 16, 14, 12, 30, 6], freeze: 'A2' },
+  ];
+}
+async function exportBackup() {
+  const btn = $('s-export');
+  const msg = $('s-export-msg');
+  btn.disabled = true;
+  msg.textContent = '作成中…';
+  try {
+    const bytes = XL.buildXlsx(buildBackupSheets());
+    const backup = await D.ensureFolder(state.folders.root, 'backup');
+    const out = await D.ensureFolder(backup, '出力');
+    const t = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const name = `家計簿バックアップ_${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}_${p(t.getHours())}${p(t.getMinutes())}.xlsx`;
+    await D.writeBytes(out, name, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    msg.textContent = `出力しました: 家計簿アプリ / backup / 出力 / ${name}`;
+  } catch (e) {
+    msg.textContent = `出力できませんでした: ${e.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // ---------- 貯金・積立のシミュレーション（今のペース、口座ごと） ----------
 const simUi = { age: null };
 function birthDate() { return (state.settings.savings && state.settings.savings.birthDate) || ''; }
@@ -2425,6 +2602,7 @@ function bind() {
   $('s-mail-add').addEventListener('click', addMail);
   $('use-form').addEventListener('submit', saveUse);
   $('u-close').addEventListener('click', () => $('use-dialog').close());
+  $('s-export').addEventListener('click', exportBackup);
   $('s-birth-save').addEventListener('click', saveBirth);
   $('s-age').addEventListener('change', () => { const a = Math.round(parseYen($('s-age').value)); if (a > 0 && a < 120) simUi.age = a; renderTargets(); });
   $('s-slip-files').addEventListener('change', importPickedSlips);
