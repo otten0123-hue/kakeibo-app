@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=35">
+  <link rel="stylesheet" href="style.css?v=36">
   <title>家計簿</title>
 </head>
 <body>
@@ -359,6 +359,22 @@
   </dialog>
 
   <!-- 生活費の項目（見立ての変更・項目の追加） -->
+  <dialog id="use-dialog" class="sheet-dialog">
+    <form id="use-form" method="dialog">
+      <div class="dialog-head"><b id="u-title"></b><button type="button" class="icon" id="u-close" aria-label="閉じる"><span data-icon="x"></span></button></div>
+      <div id="u-info"></div>
+      <div class="tbl form">
+        <label class="tr"><span>使った額</span><input type="text" inputmode="numeric" id="u-amount" autocomplete="off" placeholder="0"></label>
+        <label class="tr"><span>日付</span><input type="date" id="u-date"></label>
+        <div class="tr"><span>払い方</span><div id="u-acc" class="pills"></div></div>
+        <label class="tr"><span>メモ</span><input type="text" id="u-memo" placeholder="（なくてよい）"></label>
+      </div>
+      <p class="error" id="u-error"></p>
+      <button type="submit" id="u-save" class="full">記入する</button>
+      <h3 class="ulh">今月の記録</h3>
+      <div id="u-list" class="tbl"></div>
+    </form>
+  </dialog>
   <dialog id="item-dialog">
     <form id="item-form" method="dialog">
       <div class="dialog-head"><b id="i-title"></b><button type="button" id="i-cancel" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
@@ -457,6 +473,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=35"></script>
+  <script type="module" src="js/app.js?v=36"></script>
 </body>
 </html>

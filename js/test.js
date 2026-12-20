@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=35';
-import * as PS from './payslip.js?v=35';
+import * as C from './calc.js?v=36';
+import * as PS from './payslip.js?v=36';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -388,7 +388,7 @@ function unitTests() {
     const S4 = { ledgerStartMonth: '2026-12' };
     const d12 = C.livingItemDefs(S4, '2026-12').filter((x) => x.group === 'budget');
     eq('12月から: 生活費（人＋猫）・タバコ・平日のお小遣い', d12.map((x) => x.name).join('・'), '生活費（人＋猫）・タバコ・平日のお小遣い');
-    eq('生活費（人＋猫）は猫と食費の記録を数える', d12[0].cats.join('・'), '猫・食費');
+    eq('生活費（人＋猫）は自分と猫と食費の記録を数える', d12[0].cats.join('・'), '生活費（人＋猫）・猫・食費');
     eq('11月まで（Excel）は今までの項目のまま', C.livingItemDefs(S4, '2026-11').filter((x) => x.group === 'budget').map((x) => x.key).join(','), 'cat,food,tobacco,pocket');
     eq('現金枠に足した項目', C.livingItemDefs({ ...S4, living: { custom: [{ key: 'c1', name: '歯医者', from: '2026-12', to: '2026-12', group: 'cash' }] } }, '2026-12').find((x) => x.key === 'c1').group, 'cash');
     const lg4 = { months: [{ month: '2026-01', aeon: { deposit: 110000 }, ufj: { deposit: 35000 } }] };

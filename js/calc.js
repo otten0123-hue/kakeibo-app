@@ -402,7 +402,8 @@ export function livingItemDefs(settings, month) {
     const o = ov.living || {};
     const cats = base.filter((x) => x.key === 'cat' || x.key === 'food').flatMap((x) => x.cats);
     list = list.filter((x) => x.key !== 'cat' && x.key !== 'food').map((x) => (x.key === 'pocket' && !(ov.pocket && ov.pocket.name) ? { ...x, name: '平日のお小遣い' } : x));
-    list.push({ key: 'living', name: o.name || '生活費（人＋猫）', cats: [...new Set([...cats, ...(o.cats || [])])], group: 'budget', merged: true });
+    const lname = o.name || '生活費（人＋猫）';
+    list.push({ key: 'living', name: lname, cats: [...new Set([lname, ...cats, ...(o.cats || [])])], group: 'budget', merged: true });
   }
   const order = ['fixed', 'other', 'budget', 'cash'];
   const budgetOrder = list.some((x) => x.merged) ? ['living', 'tobacco', 'pocket'] : [];
