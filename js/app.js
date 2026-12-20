@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=24';
-import * as D from './drive.js?v=24';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=24';
-import * as P from './payslip.js?v=24';
+import * as C from './calc.js?v=25';
+import * as D from './drive.js?v=25';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=25';
+import * as P from './payslip.js?v=25';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -261,9 +261,7 @@ function renderLiving() {
 
   const legacy = m < start;
   $('lv-hero').hidden = legacy;
-  $('lv-fixed-card').hidden = legacy;
-  $('lv-save-card').hidden = legacy;
-  $('lv-frame-card').hidden = legacy;
+  $('lv-table-card').hidden = legacy;
   $('lv-legacy-card').hidden = !legacy;
   if (legacy) renderLegacyItems(m);
   else renderLivingMonth(m);
@@ -363,53 +361,34 @@ function renderLivingMonth(m) {
     h('div', { class: 'kv lv-left' }, h('span', {}, '残る見込み', frameRows.length ? null : h('span', { class: 'sub' }, '（生活費枠は未設定）')),
       h('span', { class: `num ${left != null && left < 0 ? 'ng' : 'fc'}` }, left == null ? '—' : signed(left).replace('+', ''))));
 
-  // 必ず払うもの
-  const fetchBtn = (r) => {
-    if (r.rule.fetch === 'mail') return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); fetchBillsNow(ev.currentTarget); } }, icon('download'), 'メールから取得');
-    if (r.rule.fetch === 'mail-image') return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); openItem(r.it, m); if (!$('i-shot').hidden) $('i-shot-file').click(); } }, icon('download'), 'スクショから取得');
-    if (r.rule.hand) return h('button', { type: 'button', class: 'act', onclick: (ev) => { ev.stopPropagation(); openItem(r.it, m); } }, '手入力');
-    return null;
-  };
-  fill($('lv-fixed'), fixedRows.map((r) => {
-    const amt = r.st.amount;
-    const blue = r.st.status === 'plan' || r.st.status === 'empty';
-    return h('div', { class: 'frow', role: 'button', tabindex: '0', onclick: () => openItem(r.it, m), onkeydown: (ev) => { if (ev.key === 'Enter') openItem(r.it, m); } },
-      h('div', { class: 'fname' }, h('b', {}, r.it.name), r.sub ? h('div', { class: 'sub' }, r.sub) : null, fetchBtn(r)),
-      h('div', { class: 'fst' }, h('span', { class: `st ${ST_CLS[r.st.status]}` }, r.st.status === 'alert' ? icon('alert') : null, ST_LABEL[r.st.status]), h('div', { class: 'sub' }, r.st.status === 'none' ? '—' : dShort(r.due))),
-      h('div', { class: `famt num${blue ? ' fc' : ''}` }, amt == null ? '—' : C.yen(amt)));
-  }));
-
-  // 貯金（定期貯金→イオン銀行、積立貯金→UFJ）。押すと口座の画面（入金済み・月々の額の変更）
+  // 1枚の表（項目｜状態｜金額）。見出し行で「必ず払うもの・貯金・生活費枠」を分ける。説明とボタンは行を押して開く画面の中
   const paid = new Set(state.ledger.filter((e) => e.type === 'deposit' && (e.status || 'actual') === 'actual').map((e) => `${e.account}|${e.forMonth}`));
-  fill($('lv-save'), sv.map((x) => {
+  const line = (name, st, amt, blue, open) => h('div', open ? { class: 'tr lvr', role: 'button', tabindex: '0', onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter') open(); } } : { class: 'tr lvr' },
+    h('span', {}, name), h('span', {}, st), h('span', { class: `num${blue ? ' fc' : ''}` }, amt));
+  const pill = (cls, label, alert = false) => h('span', { class: `st ${cls}` }, alert ? icon('alert') : null, label);
+  const group = (name, add) => h('div', { class: 'tr lvg' }, h('span', {}, name),
+    add ? h('button', { type: 'button', class: 'add', onclick: add }, icon('plus'), '追加') : h('span', {}));
+  const rows = [h('div', { class: 'tr th lvr' }, h('span', {}, '項目'), h('span', {}, '状態'), h('span', { class: 'num' }, '金額'))];
+  rows.push(group('必ず払うもの', () => openItem(null, m, 'fixed')));
+  for (const r of fixedRows) {
+    const note = [r.sub, r.st.status === 'none' ? '' : r.due ? `支払日 ${dShort(r.due)}` : ''].filter(Boolean).join('・');
+    rows.push(line(r.it.name, pill(ST_CLS[r.st.status], ST_LABEL[r.st.status], r.st.status === 'alert'), r.st.amount == null ? '—' : C.yen(r.st.amount),
+      r.st.status === 'plan' || r.st.status === 'empty', () => openItem(r.it, m, null, note ? `${note}。` : '')));
+  }
+  if (sv.length) rows.push(group('貯金'));
+  for (const x of sv) {
     const done = paid.has(`${x.account}|${m}`);
-    const sub = `${accountName(x.account).replace(/（.*）/, '')}へ${x.extra ? `・毎月${C.yen(x.amount - x.extra)}＋賞与の月${C.yen(x.extra)}` : ''}`;
-    return h('div', { class: 'frow', role: 'button', tabindex: '0', onclick: () => openAccount(x.account), onkeydown: (ev) => { if (ev.key === 'Enter') openAccount(x.account); } },
-      h('div', { class: 'fname' }, h('b', {}, x.name === '積立' ? '積立貯金' : x.name), h('div', { class: 'sub' }, sub)),
-      h('div', { class: 'fst' }, h('span', { class: `st ${done ? 'done' : 'unpaid'}` }, done ? '入金済み' : '未入金')),
-      h('div', { class: 'famt num' }, C.yen(x.amount)));
-  }));
-
-  // 生活費枠
-  const frameEls = frameRows.map((f) => h('div', { class: 'frow', role: 'button', tabindex: '0', onclick: () => openItem(f.it, m), onkeydown: (ev) => { if (ev.key === 'Enter') openItem(f.it, m); } },
-    h('div', { class: 'fname' }, h('b', {}, f.it.name), h('div', { class: 'sub' }, `${frameSub(f.it, m)}${f.used ? `・使った ${C.yen(f.used)}` : ''}`)),
-    h('div', { class: 'fst' }, h('span', { class: `st ${f.recorded ? 'fixed' : 'plan'}` }, f.recorded ? '確定' : '見立て')),
-    h('div', { class: `famt num${f.recorded ? '' : ' fc'}` }, C.yen(f.amount))));
-  if (otherRec) frameEls.push(h('div', { class: 'frow' }, h('div', { class: 'fname' }, h('b', {}, 'そのほかの記録'), h('div', { class: 'sub' }, '項目に入らない生活費の記録')), h('div', {}), h('div', { class: 'famt num' }, C.yen(otherRec))));
-  fill($('lv-frame'),
-    frameEls.length ? null : h('p', { class: 'sub' }, '金額が決まっていない、使った分だけのもの。項目は自分で足す・消す（今月だけ／毎月を選べる）'),
-    frameEls,
-    h('button', { type: 'button', class: 'add-box', onclick: () => openItem(null, m, 'other') }, h('b', {}, icon('plus'), '項目を追加'), h('span', { class: 'sub' }, '例: 食費・タバコ・小遣い・猫・髪・整体')));
-}
-
-// 「メールから取得」: ドライブを読み直して、届いている請求メールを取り込む
-async function fetchBillsNow(btn) {
-  btn.disabled = true;
-  const before = JSON.stringify((state.bills && state.bills.bills) || []);
-  await reload();
-  const after = JSON.stringify((state.bills && state.bills.bills) || []);
-  const b = document.querySelector('#lv-fixed .act');
-  if (before === after && b) { b.textContent = '新しいメールなし'; setTimeout(() => renderLiving(), 2500); }
+    rows.push(line(x.name === '積立' ? '積立貯金' : x.name, pill(done ? 'done' : 'unpaid', done ? '入金済み' : '未入金'), C.yen(x.amount), false, () => openAccount(x.account)));
+  }
+  rows.push(group('生活費枠', () => openItem(null, m, 'other')));
+  for (const f of frameRows) {
+    rows.push(line(f.it.name, pill(f.recorded ? 'fixed' : 'plan', f.recorded ? '確定' : '見立て'), C.yen(f.amount), !f.recorded,
+      () => openItem(f.it, m, null, `${frameSub(f.it, m)}${f.used ? `・使った ${C.yen(f.used)}` : ''}。`)));
+  }
+  if (otherRec) rows.push(line('そのほかの記録', h('span', {}), C.yen(otherRec), false, null));
+  rows.push(h('div', { class: 'tr sum lvr' }, h('span', {}, '合計'), h('span', {}), h('span', { class: `num${estimate ? ' fc' : ''}` }, C.yen(outTotal))));
+  $('lv-table-title').textContent = `生活費（${monthLabel(m)}）`;
+  $('lv-table').replaceChildren(...rows);
 }
 
 // Excelの頃の月: 項目ごとの結果だけを出す
@@ -1891,8 +1870,6 @@ function bind() {
   // 生活費の画面の＋は「項目を追加」。ほかの画面は記録
   $('fab').addEventListener('click', () => (ui.view === 'living' ? openItem(null, ui.lvMonth < ledgerStart() ? thisMonth() : ui.lvMonth) : openEntry(null)));
   for (const b of document.querySelectorAll('[data-goto]')) b.addEventListener('click', () => setView(b.dataset.goto));
-  $('lv-frame-add').addEventListener('click', () => openItem(null, ui.lvMonth, 'other'));
-  $('lv-fixed-add').addEventListener('click', () => openItem(null, ui.lvMonth, 'fixed'));
   $('lv-record-add').addEventListener('click', () => openEntry(null));
   $('i-pay-save').addEventListener('click', saveItemPay);
   $('i-shot-btn').addEventListener('click', () => $('i-shot-file').click());
