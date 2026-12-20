@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=19';
-import * as PS from './payslip.js?v=19';
+import * as C from './calc.js?v=20';
+import * as PS from './payslip.js?v=20';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -48,9 +48,9 @@ function unitTests() {
   {
     const d = C.slipDeductions([
       { deduct: [{ name: "健康保険", amount: 20000 }, { name: "介護保険", amount: 3000 }, { name: "厚生年金", amount: 40000 }, { name: "雇用保険", amount: 3000 }, { name: "所得税", amount: 10000 }, { name: "住民税", amount: 20000 }, { name: "源泉調整", amount: -500 }, { name: "組合費", amount: 1000 }, { name: "子ども支援", amount: 500 }] },
-      { deduct: [{ name: "所得税", amount: 5000 }] },
+      { pay: [{ name: "商品券", amount: 4000 }], deduct: [{ name: "所得税", amount: 5000 }, { name: "商品券相殺", amount: 4000 }] },
     ]);
-    eq("控除を社会保険・税金・そのほかに分ける", d, { social: 66500, tax: 34500, other: 1000, slips: 2 });
+    eq("控除を社会保険・税金・そのほかに分ける", d, { social: 66500, tax: 34500, other: 1000, inKind: { 商品券: 4000 }, slips: 2 });
   }
   line('<h2>会計月（15日起点）</h2>');
   eq('12/15 → 2026-12', C.accountingMonth('2026-12-15'), '2026-12');

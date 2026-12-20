@@ -1109,15 +1109,19 @@ export function billEntries(bill, ledger, settings, now = new Date()) {
 
 // ---------- 給料の内訳（明細の控除を「社会保険」と「税金」に分ける） ----------
 // 社会保険＝健康保険・介護保険・厚生年金・雇用保険・子ども子育て支援金（名前に「保険」「年金」「子ども」「支援金」）
-// 税金＝所得税・住民税・源泉調整（名前に「税」、または源泉調整）。それ以外の控除は other
+// 税金＝所得税・住民税・源泉調整（名前に「税」、または源泉調整）
+// 現物＝支給にある「商品券」を控除の「商品券相殺」で引いたもの。お金では受け取っていないが額面（年収）には入る
 export function slipDeductions(slips) {
-  const out = { social: 0, tax: 0, other: 0, slips: 0 };
+  const out = { social: 0, tax: 0, other: 0, inKind: {}, slips: 0 };
   for (const s of slips || []) {
     out.slips++;
+    const payNames = new Set((s.pay || []).map((p) => p.name));
     for (const d of s.deduct || []) {
       const a = Number(d.amount) || 0;
+      const kind = d.name.endsWith('相殺') ? d.name.slice(0, -2) : null;
       if (/保険|年金|子ども|支援金/.test(d.name)) out.social += a;
       else if (/税/.test(d.name) || d.name === '源泉調整') out.tax += a;
+      else if (kind && payNames.has(kind)) out.inKind[kind] = (out.inKind[kind] || 0) + a;
       else out.other += a;
     }
   }

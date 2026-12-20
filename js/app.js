@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=19';
-import * as D from './drive.js?v=19';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=19';
-import * as P from './payslip.js?v=19';
+import * as C from './calc.js?v=20';
+import * as D from './drive.js?v=20';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=20';
+import * as P from './payslip.js?v=20';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -502,7 +502,7 @@ function openItem(it, month, group = null, note = '') {
     if (it.key === 'pocket') info.push('小遣いは、暫定予算の残り（合計 − タバコ・猫・食費）で出している。');
   }
   $('i-info').textContent = info.join(' ');
-  $('i-reset').hidden = adding || !(it.source === 'month' || it.source === 'routine');
+  $('i-reset').hidden = adding || it.custom || !(it.source === 'month' || it.source === 'routine'); // 自分で足した項目は「外す」だけ
   $('i-reset').textContent = !adding && it.group !== 'fixed' && !it.custom ? '生活費枠から外す' : '元に戻す';
   $('i-delete').hidden = adding || !it.custom;
   $('i-delete').textContent = it && it.custom && it.to === null && it.from < month ? 'この月から外す' : '外す';
@@ -763,7 +763,7 @@ function incomeTotals(rows) {
   return t;
 }
 
-const COL = { net: '#2f6b55', social: '#8a9a92', tax: '#c9cfc9', other: '#e2e6e1' };
+const COL = { net: '#2f6b55', kind: '#a8cfbd', social: '#8a9a92', tax: '#c9cfc9', other: '#e2e6e1' };
 function renderIncomeYear(rows, yr, cy) {
   const t = incomeTotals(rows);
   $('in-year-label').textContent = `${yr}年の年収（額面）`;
@@ -773,7 +773,10 @@ function renderIncomeYear(rows, yr, cy) {
   const sd = C.slipDeductions(t.slips);
   const split = t.hasNet && withSlip === t.months && t.months > 0;
   const parts = !t.hasNet ? [] : split
-    ? [['手取', t.net, 'net'], ['社会保険', sd.social, 'social'], ['税金', sd.tax, 'tax'], ['そのほか', ded - sd.social - sd.tax, 'other']]
+    ? [['手取', t.net, 'net'], ['社会保険', sd.social, 'social'], ['税金', sd.tax, 'tax'],
+      // 商品券など、お金でなく現物で受け取った分（額面には入る）
+      ...Object.entries(sd.inKind).map(([n, v]) => [n, v, 'kind']),
+      ['そのほか', ded - sd.social - sd.tax - Object.values(sd.inKind).reduce((a, v) => a + v, 0), 'other']]
     : [['手取', t.net, 'net'], ['引かれた額', ded, 'social']];
   const shown = parts.filter((p) => p[1] > 0);
   const center = h('div', { class: 'donut-c' }, h('div', { class: 'k' }, '手取率'), h('div', { class: 'v' }, t.hasNet && t.gross ? pct(t.net / t.gross) : '—'));
@@ -830,9 +833,6 @@ function renderIncomeMonths(rows, yr) {
       continue;
     }
     out.push(line(mm, nowCls, r.salary, r.salaryNet, 'salary', plan, r.slips.filter((x) => x.kind === 'salary'), r.alert));
-    if (r.slipFix) out.push(h('div', { class: 'mnote sub' }, r.slipFix.reimburse
-      ? `立替 ${C.yen(r.slipFix.reimburse)} は除く（Excelは額面に含む）`
-      : `Excelの値（額面 ${C.yen(r.slipFix.gross)}・手取 ${C.yen(r.slipFix.net)}）を明細の値に直して表示`));
     if (r.bonus) {
       const bn = r.bonusNet != null ? r.bonusNet : null;
       out.push(line('賞与', ' bonus', r.bonus, bn, 'bonus', plan, r.slips.filter((x) => x.kind === 'bonus'), false));
@@ -1695,7 +1695,6 @@ function openSlips(list) {
     s.deduct.map((it) => kv(it.name, `−${C.yen(it.amount)}`, '', 'ng')),
     kv('控除計', `−${C.yen(s.deductTotal || 0)}`, 'strong', 'ng'),
     kv('差引支給額（手取）', C.yen(s.net), 'strong'),
-    C.slipReimburse(s) ? h('p', { class: 'sub' }, `立替経費精算 ${C.yen(C.slipReimburse(s))} は立て替えた分の戻りなので、給料の額面・手取には入れていません（給料としての手取 ${C.yen(C.slipIncome(s).net)}）。`) : null,
     )));
   $('slip-dialog').showModal();
 }
