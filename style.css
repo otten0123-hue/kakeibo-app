@@ -559,3 +559,4 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
 #s-sim-at .tr { grid-template-columns: 1fr auto; }
 #s-sim-at .tr.big-sum .num { font-size: 26px; }
 .h2sub { margin-top: 18px; }
+.tbl .num .sub.lsub { white-space: normal; overflow-wrap: anywhere; text-align: right; }
