@@ -587,3 +587,6 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
 .tbl .tr.ur { grid-template-columns: 3.4em 1fr 5em 2em; gap: 6px; align-items: center; font-size: 13.5px; }
 .tbl .tr.ur button.link { font-size: 16px; color: var(--muted); }
 #u-info .kv { padding: 2px 0; }
+.tbl.hxw .tr.hx { grid-template-columns: minmax(0, 1fr) 4.9em 5.1em 4.6em; gap: 3px; font-size: 13px; }
+.tbl.hxw .tr.hx > span:first-child { white-space: nowrap; }
+.hx .abcd { margin-right: 4px; }
