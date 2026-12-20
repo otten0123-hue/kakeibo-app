@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=44';
-import * as D from './drive.js?v=44';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=44';
-import * as P from './payslip.js?v=44';
-import * as XL from './xlsx.js?v=44';
+import * as C from './calc.js?v=45';
+import * as D from './drive.js?v=45';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=45';
+import * as P from './payslip.js?v=45';
+import * as XL from './xlsx.js?v=45';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1278,6 +1278,9 @@ function renderSavingYears() {
   for (const b of $('sy-mode').querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === mode);
   const cur = thisMonth().slice(0, 4);
   const rows = C.savingsByYear(cache.months, { settings: state.settings, legacy: state.legacy, ledger: state.ledger }, cur, planDeposit);
+  // 貯金の記録がまだない古い年（すべて0円）は出さない
+  const empty = (r) => ['aeon', 'ufj', 'rakuten'].every((k) => !r.grow[k]) && !r.put.aeon && !r.put.ufj;
+  while (rows.length > 1 && empty(rows[rows.length - 1])) rows.pop();
   const ids = mode === 'grow' ? ['aeon', 'ufj', 'rakuten'] : ['aeon', 'ufj'];
   const val = (r, id) => (mode === 'grow' ? r.grow[id] : r.put[id]) || 0;
   const cell = (v) => tn(C.yen(v), v < 0 ? 'ng' : '');
