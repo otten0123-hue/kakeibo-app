@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=39';
-import * as D from './drive.js?v=39';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=39';
-import * as P from './payslip.js?v=39';
-import * as XL from './xlsx.js?v=39';
+import * as C from './calc.js?v=40';
+import * as D from './drive.js?v=40';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=40';
+import * as P from './payslip.js?v=40';
+import * as XL from './xlsx.js?v=40';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -2330,10 +2330,10 @@ function buildBackupSheets() {
       const r = rows.length + 1;
       const o = mm < start ? exportRowExcel(legacy.get(mm)) : exportRowApp(mm);
       const row = [];
-      put(row, 'B', y);
+      put(row, 'B', { v: y, s: S.plain });
       put(row, 'C', `${i}月`);
       for (const [c, v] of Object.entries(o)) if (v != null && v !== '') put(row, c, v);
-      put(row, 'F', { f: `IF(N(D${r})=0,"",E${r}/D${r})`, s: S.pct });
+      put(row, 'F', { f: `IF(OR(N(D${r})=0,N(E${r})=0),"",E${r}/D${r})`, s: S.pct });
       put(row, 'H', { f: `SUM(I${r}:P${r})+S${r}+AD${r}+AS${r}`, s: S.num });
       put(row, 'R', { f: `${prev ? `R${prev}+` : ''}S${r}+T${r}+V${r}+X${r}+Z${r}`, s: S.num });
       put(row, 'AC', { f: `SUM(AD${r}:AJ${r})${prev ? `+AC${prev}` : ''}`, s: S.num });
@@ -2349,7 +2349,7 @@ function buildBackupSheets() {
     put(sumRow, 'B', { v: y, s: S.sumText });
     put(sumRow, 'C', { v: '合計', s: S.sumText });
     for (const c of ['D', 'E', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'AD', 'AE', 'AG', 'AI', 'AS']) put(sumRow, c, { f: `SUM(${c}${first}:${c}${last})`, s: S.sumNum });
-    put(sumRow, 'F', { f: `IF(N(D${r})=0,"",E${r}/D${r})`, s: S.pct });
+    put(sumRow, 'F', { f: `IF(OR(N(D${r})=0,N(E${r})=0),"",E${r}/D${r})`, s: S.pct });
     put(sumRow, 'S', { v: '年間貯金額', s: S.sumText });
     put(sumRow, 'T', { f: `SUM(S${first}:S${last},T${first}:T${last},Z${first}:Z${last},V${first}:V${last},X${first}:X${last})`, s: S.sumNum });
     rows.push(sumRow);
