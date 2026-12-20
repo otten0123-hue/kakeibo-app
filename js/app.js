@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=42';
-import * as D from './drive.js?v=42';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=42';
-import * as P from './payslip.js?v=42';
-import * as XL from './xlsx.js?v=42';
+import * as C from './calc.js?v=43';
+import * as D from './drive.js?v=43';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=43';
+import * as P from './payslip.js?v=43';
+import * as XL from './xlsx.js?v=43';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -2379,9 +2379,39 @@ function buildBackupSheets() {
   const led = [...state.ledger].sort((a, b) => (a.date + (a.createdAt || '')).localeCompare(b.date + (b.createdAt || '')));
   const rows2 = [['日付', '会計月', '種類', 'カテゴリ', '口座', '金額', 'メモ', '状態'].map(H),
     ...led.map((e) => [e.date, e.month, TYPE[e.type] || e.type, e.category || '', accountName(e.account), e.amount, e.memo || '', (e.status || 'actual') === 'actual' ? '' : '予定'])];
+  // 3枚目: 給与明細（取り込んだ全部。金額は明細そのまま、立替経費精算も内訳に残す）
+  const KIND = { salary: '給料', bonus: '賞与' };
+  const items = (list) => (list || []).map((x) => `${x.name} ${x.amount.toLocaleString('ja-JP')}`).join(' / ');
+  const slips = [...((state.payslips && state.payslips.slips) || [])].sort((a, b) => (a.payDate || '').localeCompare(b.payDate || '') || a.kind.localeCompare(b.kind));
+  const rows3 = [['支給日', '支給の会計月', '種類', '表題の月', '総支給額', '控除計', '差引支給額', '支給の内訳', '控除の内訳', 'ファイル名'].map(H),
+    ...slips.map((s) => [s.payDate || '', s.payMonth || '', KIND[s.kind] || s.kind, s.titleMonth || '', s.gross, s.deductTotal, s.net, items(s.pay), items(s.deduct), s.file || ''])];
+  // 4枚目: クレカの請求（メールから取り込んだ全部）
+  const bills = [...((state.bills && state.bills.bills) || [])].sort((a, b) => (a.payDate || '').localeCompare(b.payDate || ''));
+  const KNOWN = new Set(['key', 'card', 'payDate', 'month', 'amount', 'mailDate', 'msgId']);
+  const rows4 = [['カード', '支払日', '会計月', '請求額', 'メールの日時', 'そのほか'].map(H),
+    ...bills.map((b) => {
+      const rest = Object.fromEntries(Object.entries(b).filter(([k]) => !KNOWN.has(k)));
+      return [(C.BILL_CARDS[b.card] && C.BILL_CARDS[b.card].name) || b.card, b.payDate || '', b.month || '', b.amount, (b.mailDate || '').replace('T', ' ').slice(0, 16), Object.keys(rest).length ? JSON.stringify(rest) : ''];
+    })];
+  // 5枚目: 設定（口座・カテゴリ・そのほか全部。そのほかは「項目の場所 → 値」で1行ずつ）
+  const st = state.settings || {};
+  const rows5 = [['区分', '項目', '値'].map(H)];
+  for (const a of st.accounts || []) rows5.push(['口座', a.name, `id=${a.id}${a.inTotal ? '・資産に数える' : ''}`]);
+  for (const c of st.categories || []) rows5.push(['カテゴリ', c.name, c.group || '']);
+  const flat = (v, path) => {
+    if (v && typeof v === 'object') {
+      const ent = Array.isArray(v) ? v.map((x, i) => [String(i + 1), x]) : Object.entries(v);
+      if (!ent.length) rows5.push(['設定', path, '']);
+      for (const [k, x] of ent) flat(x, path ? `${path}.${k}` : k);
+    } else rows5.push(['設定', path, v == null ? '' : typeof v === 'boolean' ? (v ? 'はい' : 'いいえ') : v]);
+  };
+  for (const [k, v] of Object.entries(st)) if (k !== 'accounts' && k !== 'categories') flat(v, k);
   return [
     { name: '家計簿', rows, cols: widths, freeze: 'D4' },
     { name: '記録（アプリ）', rows: rows2, cols: [12, 9, 10, 16, 14, 12, 30, 6], freeze: 'A2' },
+    { name: '給与明細', rows: rows3, cols: [12, 10, 6, 9, 12, 12, 12, 60, 60, 40], freeze: 'A2' },
+    { name: 'クレカの請求', rows: rows4, cols: [18, 12, 9, 12, 17, 30], freeze: 'A2' },
+    { name: '設定', rows: rows5, cols: [9, 40, 40], freeze: 'A2' },
   ];
 }
 async function exportBackup() {
@@ -2393,11 +2423,13 @@ async function exportBackup() {
     const bytes = XL.buildXlsx(buildBackupSheets());
     const backup = await D.ensureFolder(state.folders.root, 'backup');
     const out = await D.ensureFolder(backup, '出力');
+    // 置き場所: backup/出力/YYYY/MMDD_家計簿.xlsx（同じ日にもう一度出すと、その日のファイルを新しくする）
     const t = new Date();
     const p = (n) => String(n).padStart(2, '0');
-    const name = `家計簿バックアップ_${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}_${p(t.getHours())}${p(t.getMinutes())}.xlsx`;
-    await D.writeBytes(out, name, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    msg.textContent = `出力しました: 家計簿アプリ / backup / 出力 / ${name}`;
+    const year = await D.ensureFolder(out, String(t.getFullYear()));
+    const name = `${p(t.getMonth() + 1)}${p(t.getDate())}_家計簿.xlsx`;
+    await D.writeBytes(year, name, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    msg.textContent = `出力しました: 家計簿アプリ / backup / 出力 / ${t.getFullYear()} / ${name}`;
   } catch (e) {
     msg.textContent = `出力できませんでした: ${e.message}`;
   } finally {
