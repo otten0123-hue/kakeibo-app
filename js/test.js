@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=22';
-import * as PS from './payslip.js?v=22';
+import * as C from './calc.js?v=23';
+import * as PS from './payslip.js?v=23';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -41,7 +41,8 @@ function unitTests() {
     eq("記録あり・支払日を過ぎた＝支払い済み", C.fixedStatus({ result: 160000, plan: 160000, due: "2026-12-16", today: t }), { status: "done", amount: 160000 });
     eq("隔月で払わない月＝今月なし", C.fixedStatus({ result: 0, plan: null, off: true, hand: true, today: t }), { status: "none", amount: 0 });
     eq("手入力の項目で未入力", C.fixedStatus({ result: 0, plan: 0, hand: true, due: "2027-01-12", today: t }), { status: "empty", amount: null });
-    eq("手入力の項目で見立てを入れた", C.fixedStatus({ result: 0, plan: 30000, hand: true, userSet: true, due: "2027-01-12", today: t }), { status: "plan", amount: 30000 });
+    eq("手入力の項目で額を入れた＝確定", C.fixedStatus({ result: 0, plan: 30000, hand: true, userSet: true, due: "2027-01-12", today: t }), { status: "fixed", amount: 30000 });
+    eq("手入力の項目で0を入れた＝今月なし", C.fixedStatus({ result: 0, plan: 0, hand: true, userSet: true, due: "2027-01-12", today: t }), { status: "none", amount: 0 });
     const so = C.savingsOut({ settings: { savings: {} }, plans: { months: [{ month: "2026-12", aeon: { deposit: 110000, items: [{ amount: 200000, memo: "賞与" }, { amount: -124000, memo: "ふるさと納税" }] }, ufj: { deposit: 35000 } }] } }, "2026-12", (acc) => ({ aeon: 110000, ufj: 35000 })[acc]);
     eq("貯金へ回す額（月々＋賞与。取り崩しは入れない）", so.reduce((a, x) => a + x.amount, 0), 345000);
     const fb = (acc) => ({ aeon: 110000, ufj: 35000 })[acc];

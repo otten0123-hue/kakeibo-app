@@ -1155,6 +1155,8 @@ export function fixedStatus({ result, plan, off, hand, userSet, due, today }) {
   if (result > 0) return { status: due && due <= today ? 'done' : 'fixed', amount: result };
   if (off) return { status: 'none', amount: 0 };
   if (hand && !userSet) return { status: 'empty', amount: null };
+  // 手入力の項目は、入れた額がその月の請求額（0なら今月なし）
+  if (hand && userSet) return plan ? { status: due && due <= today ? 'done' : 'fixed', amount: plan } : { status: 'none', amount: 0 };
   if (due && due < today) return { status: 'alert', amount: plan };
   return { status: 'plan', amount: plan };
 }

@@ -1,16 +1,16 @@
 // サービスワーカー: 同じオリジンの画面ファイルだけをキャッシュする（家計データはキャッシュしない）
 // ネット優先・失敗時だけキャッシュを返す。更新したら CACHE の番号と、index.html・各 import の ?v= をそろえて上げる。
-const CACHE = 'kakeibo-shell-v1.18';
+const CACHE = 'kakeibo-shell-v1.19';
 const SHELL = [
   './',
   './index.html',
-  './style.css?v=22',
-  './js/app.js?v=22',
-  './js/calc.js?v=22',
-  './js/drive.js?v=22',
-  './js/store.js?v=22',
-  './js/payslip.js?v=22',
-  './js/payslip-shapes.js?v=22',
+  './style.css?v=23',
+  './js/app.js?v=23',
+  './js/calc.js?v=23',
+  './js/drive.js?v=23',
+  './js/store.js?v=23',
+  './js/payslip.js?v=23',
+  './js/payslip-shapes.js?v=23',
   './config.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=22';
-import * as D from './drive.js?v=22';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=22';
-import * as P from './payslip.js?v=22';
+import * as C from './calc.js?v=23';
+import * as D from './drive.js?v=23';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=23';
+import * as P from './payslip.js?v=23';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -530,7 +530,10 @@ function openItem(it, month, group = null, note = '') {
   bRoutine.textContent = adding ? '毎月追加' : 'この月から毎月';
   $('i-delete').hidden = adding || !(it.custom || (it.group !== 'fixed' && inFrame(it, month)));
   $('i-delete').textContent = it && it.custom && it.to === null && it.from < month ? 'この月から外す' : '外す';
+  const handItem = !adding && C.FIXED_ITEMS.some((r) => r.key === it.key && r.hand);
+  $('i-amount-label').textContent = handItem ? '請求額' : adding ? '金額' : '見立て';
   $('i-save').textContent = adding ? '追加' : '見立てを保存';
+  if (handItem) $('i-save').textContent = '請求額を保存';
   // 支払いの記録（アプリで記録している月の、今月まで）
   const canPay = !adding && month >= ledgerStart() && month <= thisMonth();
   $('i-pay').hidden = !canPay;

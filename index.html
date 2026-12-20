@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
   <title>家計簿</title>
 </head>
 <body>
@@ -337,7 +337,7 @@
       <div class="dialog-head"><b id="i-title"></b><button type="button" id="i-cancel" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
       <div class="tbl form">
         <label class="tr" id="i-name-row"><span>項目名</span><input id="i-name" type="text" autocomplete="off"></label>
-        <label class="tr" id="i-amount-row"><span>見立て</span><input id="i-amount" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="tr" id="i-amount-row"><span id="i-amount-label">見立て</span><input id="i-amount" type="text" inputmode="numeric" autocomplete="off"></label>
         <label class="tr" id="i-price-row"><span>1箱の値段</span><input id="i-price" type="text" inputmode="numeric" autocomplete="off"></label>
         <label class="tr" id="i-packs-row"><span>1日の箱数</span><input id="i-packs" type="text" inputmode="decimal" autocomplete="off"></label>
       </div>
@@ -410,6 +410,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=22"></script>
+  <script type="module" src="js/app.js?v=23"></script>
 </body>
 </html>
