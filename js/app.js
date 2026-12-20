@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=41';
-import * as D from './drive.js?v=41';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=41';
-import * as P from './payslip.js?v=41';
-import * as XL from './xlsx.js?v=41';
+import * as C from './calc.js?v=42';
+import * as D from './drive.js?v=42';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=42';
+import * as P from './payslip.js?v=42';
+import * as XL from './xlsx.js?v=42';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -2256,6 +2256,20 @@ function exportRowExcel(rec) {
   if (rec.notes && rec.notes.length) o.AT = rec.notes.map((n) => `${n.col}: ${n.text}`).join(' / ');
   return o;
 }
+// 給与明細がある月は、額面・手取を明細の値にする（立替経費精算は除く。2026-12-20 決定）。Excelの値は AT に残す
+function slipFixCells(o, mm) {
+  const s = cache.months.find((x) => x.month === mm);
+  if (!s || !s.slipFix) return;
+  const yen = (v) => v.toLocaleString('ja-JP');
+  const parts = (k) => (s.slips || []).map((x) => C.slipIncome(x)[k]).filter((v) => v);
+  const pg = parts('gross');
+  const pn = parts('net');
+  o.D = partsCell(s.gross, pg.length > 1 ? pg : null);
+  o.E = partsCell(s.net, pn.length > 1 ? pn : null);
+  const why = s.slipFix.reimburse ? `立替経費精算 ${yen(s.slipFix.reimburse)} を除いた` : '給与明細に合わせた';
+  const note = `額面・手取: ${why}（Excelは ${yen(s.slipFix.gross)}／${yen(s.slipFix.net)}）`;
+  o.AT = o.AT ? `${o.AT} / ${note}` : note;
+}
 function colOf(i) {
   let n = i + 1;
   let s = '';
@@ -2329,6 +2343,7 @@ function buildBackupSheets() {
       const mm = C.ym(y, i);
       const r = rows.length + 1;
       const o = mm < start ? exportRowExcel(legacy.get(mm)) : exportRowApp(mm);
+      if (mm < start) slipFixCells(o, mm);
       const row = [];
       put(row, 'B', { v: y, s: S.plain });
       put(row, 'C', `${i}月`);
