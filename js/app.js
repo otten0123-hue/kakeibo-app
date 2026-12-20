@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=20';
-import * as D from './drive.js?v=20';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=20';
-import * as P from './payslip.js?v=20';
+import * as C from './calc.js?v=21';
+import * as D from './drive.js?v=21';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=21';
+import * as P from './payslip.js?v=21';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -763,7 +763,7 @@ function incomeTotals(rows) {
   return t;
 }
 
-const COL = { net: '#2f6b55', kind: '#a8cfbd', social: '#8a9a92', tax: '#c9cfc9', other: '#e2e6e1' };
+const COL = { net: '#2f6b55', social: '#8a9a92', tax: '#c9cfc9', other: '#e2e6e1' };
 function renderIncomeYear(rows, yr, cy) {
   const t = incomeTotals(rows);
   $('in-year-label').textContent = `${yr}年の年収（額面）`;
@@ -773,10 +773,7 @@ function renderIncomeYear(rows, yr, cy) {
   const sd = C.slipDeductions(t.slips);
   const split = t.hasNet && withSlip === t.months && t.months > 0;
   const parts = !t.hasNet ? [] : split
-    ? [['手取', t.net, 'net'], ['社会保険', sd.social, 'social'], ['税金', sd.tax, 'tax'],
-      // 商品券など、お金でなく現物で受け取った分（額面には入る）
-      ...Object.entries(sd.inKind).map(([n, v]) => [n, v, 'kind']),
-      ['そのほか', ded - sd.social - sd.tax - Object.values(sd.inKind).reduce((a, v) => a + v, 0), 'other']]
+    ? [['手取', t.net, 'net'], ['社会保険', sd.social, 'social'], ['税金', sd.tax, 'tax']] // 商品券など現物の分は年収の合計にだけ入れ、行には出さない
     : [['手取', t.net, 'net'], ['引かれた額', ded, 'social']];
   const shown = parts.filter((p) => p[1] > 0);
   const center = h('div', { class: 'donut-c' }, h('div', { class: 'k' }, '手取率'), h('div', { class: 'v' }, t.hasNet && t.gross ? pct(t.net / t.gross) : '—'));
