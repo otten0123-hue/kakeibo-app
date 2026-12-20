@@ -1248,3 +1248,76 @@ export function unhide(hiddenList, month) {
   }
   return out;
 }
+
+// ---------- 画面案 第3版（2026-12-20 決定） ----------
+// 必ず払うものの見え方。状態は日付で決める: 今月なし／支払済（支払日が今日より前）／支払予定（今日から）
+// 金額の色: 黒＝確定（記録がある・手で入れた・Excelの予定の額）、青＝未定（過去からの見立てなど）
+export function fixedView({ st, due, today, source }) {
+  if (st.status === 'none') return { label: '今月なし', cls: 'none', blue: false, amount: 0 };
+  const recorded = st.status === 'done' || st.status === 'fixed';
+  const paid = due ? due < today : recorded;
+  const confirmed = recorded || ['month', 'routine', 'excel'].includes(source);
+  return { label: paid ? '支払済' : '支払予定', cls: paid ? 'paid' : 'due', blue: !confirmed, amount: st.amount };
+}
+
+// 未精算＝必ず払うもののうち、まだ払っていない（支払予定の）額の合計
+export function unsettledTotal(views) {
+  return sum(views.filter((v) => v.label === '支払予定').map((v) => v.amount || 0));
+}
+
+// Excelの頃の月の、口座ごとの入金・出金（Excelの列のとおり）
+export function legacyAccountLines(rec, account) {
+  if (!rec) return [];
+  const out = [];
+  const a = rec[account] || {};
+  if (account === 'aeon' && a.deposit) out.push({ name: '定期貯金（給料から）', amount: a.deposit });
+  if (account === 'ufj' && a.deposit) out.push({ name: '積立（給料から）', amount: a.deposit });
+  for (const i of a.items || []) out.push({ name: i.memo || 'その他', amount: i.amount });
+  if (account === 'rakuten') {
+    const rk = rec.rakuten || {};
+    if (rk.deposit1) out.push({ name: '入金', amount: rk.deposit1 });
+    if (rk.deposit2) out.push({ name: '入金', amount: rk.deposit2 });
+    if (rk.profit) out.push({ name: '利益確定', amount: rk.profit });
+  }
+  return out;
+}
+
+// その年（会計月の年）に貯金へ入れる額。Excelの頃の月はExcelの定期貯金・積立の列、アプリの月は月々の額（賞与の月の上乗せ込み）
+export function yearSaving({ settings, legacy }, year, fallback = null) {
+  const start = (settings && settings.ledgerStartMonth) || '9999-12';
+  let total = 0;
+  for (let i = 1; i <= 12; i++) {
+    const m = ym(Number(year), i);
+    if (m < start) {
+      const rec = ((legacy && legacy.months) || []).find((r) => r.month === m);
+      if (rec) total += ((rec.aeon && rec.aeon.deposit) || 0) + ((rec.ufj && rec.ufj.deposit) || 0);
+    } else {
+      for (const r of ROUTINE_ACCOUNTS) total += depositAmount(settings, r.account, m, fallback) || 0;
+    }
+  }
+  return total;
+}
+
+// 今のペースでの貯金の目標: 年ごとに「1年で貯める額」と「年末の資産」
+//   nowTotal: 今の資産（未入金の貯金を含む）。そこへ来月から年末までの月々の額を足していく。取り崩しと運用の増減は入れない
+export function savingTargets({ settings, legacy }, month, nowTotal, years = 5, fallback = null) {
+  const rows = [];
+  let bal = nowTotal;
+  const y0 = Number(month.slice(0, 4));
+  for (let y = y0; y < y0 + years; y++) {
+    for (let i = 1; i <= 12; i++) {
+      const m = ym(y, i);
+      if (m <= month) continue;
+      for (const r of ROUTINE_ACCOUNTS) bal += depositAmount(settings, r.account, m, fallback) || 0;
+    }
+    rows.push({ year: String(y), saving: yearSaving({ settings, legacy }, y, fallback), end: bal });
+  }
+  return rows;
+}
+
+// 締め作業: 持ち越しをどうするか（settings.living.closes[month] = { carry, choice, date, transferId }）
+export const CLOSE_CHOICES = { hold: '保留', misc: '雑費で消化', ufj: 'UFJに追加', aeon: 'イオン銀行に追加' };
+export function heldCarries(settings) {
+  const cl = (settings && settings.living && settings.living.closes) || {};
+  return Object.entries(cl).filter(([, c]) => c && c.choice === 'hold').map(([month, c]) => ({ month, carry: c.carry })).sort((a, b) => a.month.localeCompare(b.month));
+}

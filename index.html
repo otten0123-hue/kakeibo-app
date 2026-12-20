@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#25332d">
+  <meta name="theme-color" content="#e9ece7">
   <!-- iPhone のホーム画面追加で全画面表示にする -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=31">
   <title>家計簿</title>
 </head>
 <body>
@@ -50,23 +50,23 @@
 
   <!-- アプリ本体 -->
   <div id="app" hidden>
-    <header class="bar">
-      <h1 id="view-title">生活費</h1>
-      <button id="btn-reload" type="button" class="icon" aria-label="再読み込み"><span data-icon="refresh"></span></button>
-    </header>
     <div id="banner" class="banner" hidden></div>
 
+    <!-- 上の帯はなし。各画面の上に見出し（月）と更新ボタン、その下の要約カードは上に固定 -->
     <main>
       <!-- 給料 -->
       <section id="view-income" class="view" hidden>
+        <div class="top">
+          <div class="topnav"><h1>給料</h1><span class="sp"></span><button type="button" class="icon reload" aria-label="更新"><span data-icon="refresh"></span></button></div>
+          <section class="card hero">
+            <div class="card-head">
+              <div class="label" id="in-year-label">年収（額面）</div>
+              <div class="seg mini" id="in-view"><button type="button" data-v="year" class="active">今年</button><button type="button" data-v="cmp">比較</button></div>
+            </div>
+            <div id="in-hero"></div>
+          </section>
+        </div>
         <section class="card import-card" id="in-import" hidden></section>
-        <section class="card hero">
-          <div class="card-head">
-            <div class="label" id="in-year-label">年収（額面）</div>
-            <div class="seg mini" id="in-view"><button type="button" data-v="year" class="active">今年</button><button type="button" data-v="cmp">比較</button></div>
-          </div>
-          <div id="in-hero"></div>
-        </section>
         <section class="card" id="in-months-card">
           <div class="card-head">
             <h2 class="ih"><span data-icon="calendar"></span>月ごと（額面と手取）</h2>
@@ -102,17 +102,23 @@
 
       <!-- 生活費 -->
       <section id="view-living" class="view">
-        <div class="monthnav">
-          <button type="button" class="icon" id="lv-prev" aria-label="前の月"><span data-icon="chevron-left"></span></button>
-          <div><span class="month-big" id="lv-month"></span> <span class="sub" id="lv-period"></span></div>
-          <button type="button" class="icon" id="lv-next" aria-label="次の月"><span data-icon="chevron-right"></span></button>
+        <div class="top">
+          <div class="topnav">
+            <button type="button" class="icon" id="lv-prev" aria-label="前の月"><span data-icon="chevron-left"></span></button>
+            <h1><span id="lv-month"></span> <span class="sub" id="lv-period"></span></h1>
+            <button type="button" class="icon" id="lv-next" aria-label="次の月"><span data-icon="chevron-right"></span></button>
+            <span class="sp"></span>
+            <button type="button" class="icon reload" aria-label="更新"><span data-icon="refresh"></span></button>
+          </div>
+          <section class="card hero" id="lv-hero"></section>
         </div>
         <button id="home-inbox" type="button" class="inbox-badge" hidden></button>
-        <section class="card hero" id="lv-hero"></section>
+        <div id="lv-hold"></div>
         <section class="card" id="lv-table-card">
-          <h2 id="lv-table-title">生活費</h2>
           <div id="lv-table" class="tbl lv3"></div>
+          <p class="sub lv-legend">金額：<span class="fc">青＝未定</span>／黒＝確定　状態：今日より前は「支払済」、今日からは「支払予定」</p>
         </section>
+        <button type="button" id="lv-close" class="full close-btn">締め作業</button>
         <section class="card" id="lv-legacy-card" hidden>
           <h2>生活費（Excelの記録）</h2>
           <div id="lv-items" class="tbl c2"></div>
@@ -130,42 +136,77 @@
 
       <!-- 貯蓄 -->
       <section id="view-saving" class="view" hidden>
-        <section class="card hero">
-          <div class="label">口座の実際の残高（合計）</div>
-          <div class="big" id="sv-total">—</div>
-          <div id="sv-share"></div>
-          <div id="sv-total-sub"></div>
-        </section>
+        <div class="top">
+          <div class="topnav"><h1>貯蓄</h1><span class="sp"></span><button type="button" class="icon reload" aria-label="更新"><span data-icon="refresh"></span></button></div>
+          <button type="button" class="card hero tap" id="sv-hero">
+            <span class="hero-tap">
+              <span><span class="label">資産合計</span><span class="big num" id="sv-total">—</span></span>
+              <span data-icon="chevron-right"></span>
+            </span>
+            <span id="sv-share"></span>
+            <span class="sub">押すと、月ごとの資産の推移</span>
+          </button>
+        </div>
         <div id="sv-accounts"></div>
+        <p class="sub hint">銀行を押すと、その口座の入金・出金の画面</p>
         <section class="card">
-          <h2 class="ih"><span data-icon="line"></span>資産の推移</h2>
+          <h2 class="ih"><span data-icon="line"></span>資産の推移（グラフ）</h2>
           <div id="sv-line" class="vchart"></div>
           <div id="sv-line-legend" class="prog-legend"></div>
         </section>
-        <details class="card fold">
-          <summary><h2 id="sv-goal-title">今年の目標</h2></summary>
-          <div id="sv-goal"></div>
-        </details>
-        <details class="card fold">
-          <summary><h2>将来の見込み</h2></summary>
-          <div id="sv-proj" class="tbl c3"></div>
-          <p class="sub" id="sv-proj-note"></p>
-        </details>
-        <details class="card fold">
-          <summary><h2>これまでの年末残高</h2></summary>
-          <div class="card-head end"><div class="seg mini" id="sv-mode"><button type="button" data-mode="table" class="active">表</button><button type="button" data-mode="chart">グラフ</button></div></div>
-          <div id="sv-table" class="tbl c3"></div>
-          <div id="sv-chart-wrap" hidden><div id="sv-chart" class="ybars single"></div></div>
-        </details>
       </section>
 
-      <!-- 設定（見出し＝その設定が効く画面。1行に「何を変えるものか」） -->
-      <section id="view-settings" class="view" hidden>
+      <!-- 貯蓄 → 資産の推移（月末の残高を口座ごとに） -->
+      <section id="view-history" class="view" hidden>
+        <div class="top">
+          <div class="topnav"><button type="button" class="back" data-back="saving"><span data-icon="chevron-left"></span>貯蓄</button><span class="sp"></span><button type="button" class="icon reload" aria-label="更新"><span data-icon="refresh"></span></button></div>
+        </div>
         <section class="card">
-          <h2 class="ih"><span data-icon="wallet"></span>給料の画面</h2>
+          <div class="card-head">
+            <h2>資産の推移</h2>
+            <div class="yearnav">
+              <button type="button" class="icon" id="hs-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
+              <b id="hs-year"></b>
+              <button type="button" class="icon" id="hs-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
+            </div>
+          </div>
+          <div id="hs-table" class="tbl hs"></div>
+          <p class="sub">行を押すと、その月の口座ごとの入金・出金（実際の額と差があったときに追う）</p>
+        </section>
+      </section>
+
+      <!-- 貯蓄 → 銀行の詳細（入金・出金の一覧。月ごと／1年分） -->
+      <section id="view-bank" class="view" hidden>
+        <div class="top">
+          <div class="topnav"><button type="button" class="back" data-back="saving"><span data-icon="chevron-left"></span>貯蓄</button><span class="sp"></span><button type="button" class="icon reload" aria-label="更新"><span data-icon="refresh"></span></button></div>
+          <section class="card hero" id="bk-hero"></section>
+        </div>
+        <section class="card">
+          <div class="card-head">
+            <div class="seg mini" id="bk-mode"><button type="button" data-mode="month" class="active">月</button><button type="button" data-mode="year">1年</button></div>
+            <div class="yearnav">
+              <button type="button" class="icon" id="bk-prev" aria-label="前へ"><span data-icon="chevron-left"></span></button>
+              <b id="bk-when"></b>
+              <button type="button" class="icon" id="bk-next" aria-label="次へ"><span data-icon="chevron-right"></span></button>
+            </div>
+          </div>
+          <div id="bk-table" class="tbl bk"></div>
+        </section>
+        <button type="button" id="bk-add" class="secondary full"><span data-icon="plus"></span>入金・出金を入れる</button>
+        <p class="sub hint">「送金」で楽天証券へ移すと、楽天証券の額にも足す</p>
+      </section>
+
+      <!-- 設定 -->
+      <section id="view-settings" class="view" hidden>
+        <div class="top">
+          <div class="topnav"><h1>設定</h1><span class="sp"></span><button type="button" class="icon reload" aria-label="更新"><span data-icon="refresh"></span></button></div>
+        </div>
+        <section class="card">
+          <h2>メールの取り込み（Gmail）</h2>
           <details class="srow">
-            <summary><span class="sl"><b>給与明細</b><span class="sub">メールに届いた明細を毎日19時に読む</span></span><span class="sv" id="st-slip"></span></summary>
+            <summary><span class="sl"><b>給与明細</b><span class="sub">差出人のアドレス</span></span><span class="sv" id="st-slip"></span></summary>
             <div class="sbody">
+              <div id="s-mail-payslip" class="mails"></div>
               <p class="sub" id="s-slip-info"></p>
               <label class="row">明細PDFを選んで取り込む <input type="file" id="s-slip-files" multiple accept="application/pdf,.pdf"></label>
               <p class="sub">過去の明細など、メールにないものを取り込めます。同じ明細は二重に入りません。</p>
@@ -173,31 +214,38 @@
               <button id="s-slip-forget" type="button" class="secondary full" hidden>この端末に記憶した明細のパスワードを消す</button>
             </div>
           </details>
-        </section>
-        <section class="card">
-          <h2 class="ih"><span data-icon="home"></span>生活費の画面</h2>
           <details class="srow">
-            <summary><span class="sl"><b>必ず払うもの</b><span class="sub">項目・支払日・金額の取り方を変える</span></span><span class="sv" id="st-fixed"></span></summary>
+            <summary><span class="sl"><b>クレカ（TF）の請求</b><span class="sub">差出人のアドレス</span></span><span class="sv" id="st-bill"></span></summary>
             <div class="sbody">
-              <p class="sub">住宅ローン（16日・給与口座）、ガス・電気（翌10日）、水道（隔月）、クレカのTF（翌2日・メールの請求額）・UF（翌12日）・OKB（翌12日）。金額や支払いは、生活費の画面で項目を押して変えます。</p>
-              <button type="button" class="secondary full" data-goto="living">生活費の画面を開く</button>
-            </div>
-          </details>
-          <details class="srow">
-            <summary><span class="sl"><b>生活費枠</b><span class="sub">食費・タバコなど自分で足す項目</span></span><span class="sv" id="st-frame"></span></summary>
-            <div class="sbody">
-              <p class="sub">生活費の画面の「生活費枠」の「追加」から足します。項目を押すと、金額の変更・外すができます（今月だけ／毎月）。</p>
-              <button type="button" class="secondary full" data-goto="living">生活費の画面を開く</button>
-            </div>
-          </details>
-          <details class="srow">
-            <summary><span class="sl"><b>クレカ（TF）の請求メール</b><span class="sub">「メールから取得」で読む先</span></span><span class="sv" id="st-bill"></span></summary>
-            <div class="sbody">
-              <p class="sub">トヨタファイナンス（ENEOSカード）の「お支払い予定金額のご案内」メールから、支払日と金額を読んで「クレカ（TF）」に記録します。</p>
+              <div id="s-mail-tf" class="mails"></div>
               <p class="sub" id="s-bill-info"></p>
               <ul id="s-bill-log" class="plain"></ul>
             </div>
           </details>
+          <details class="srow" id="s-mail-add-row">
+            <summary class="addrow"><span data-icon="plus"></span>取り込むアドレスを追加</summary>
+            <div class="sbody">
+              <div class="tbl form">
+                <label class="tr"><span>どのメール</span><select id="s-mail-kind"><option value="payslip">給与明細</option><option value="tf">クレカ（TF）の請求</option></select></label>
+                <label class="tr"><span>アドレス</span><input id="s-mail-addr" type="email" autocomplete="off" placeholder="example@example.com"></label>
+              </div>
+              <button id="s-mail-add" type="button" class="secondary full">追加</button>
+              <p class="sub">アドレスを入れると、その差出人のメールだけを読みます（入れていないときは差出人で絞りません）。</p>
+            </div>
+          </details>
+        </section>
+        <section class="card">
+          <h2>生活費の基本の額</h2>
+          <p class="sub" id="s-base-note"></p>
+          <div id="s-base"></div>
+        </section>
+        <section class="card">
+          <h2>貯金・積立の目標（今のペース）</h2>
+          <div id="s-target" class="tbl c3"></div>
+          <p class="sub" id="s-target-note"></p>
+        </section>
+        <section class="card">
+          <h2>そのほか</h2>
           <details class="srow">
             <summary><span class="sl"><b>記録の項目</b><span class="sub">「記録する」で選ぶボタン</span></span><span class="sv" id="st-cats"></span></summary>
             <div class="sbody">
@@ -211,47 +259,17 @@
               <button id="s-save-cats" type="button" class="secondary full">保存</button>
             </div>
           </details>
-        </section>
-        <section class="card">
-          <h2 class="ih"><span data-icon="bank"></span>貯蓄の画面</h2>
           <details class="srow">
-            <summary><span class="sl"><b>月々の貯金額</b><span class="sub">給料から口座へ分ける額</span></span><span class="sv" id="st-routine"></span></summary>
-            <div class="sbody">
-              <p class="sub">貯蓄の画面で口座を押すと変えられます。</p>
-              <button type="button" class="secondary full" data-goto="saving">貯蓄の画面を開く</button>
-            </div>
-          </details>
-          <details class="srow">
-            <summary><span class="sl"><b>今年の目標</b><span class="sub">貯める目標の額</span></span><span class="sv" id="st-goal"></span></summary>
-            <div class="sbody">
-              <p class="sub">月々の貯金額の1年分です。貯蓄の画面の「今年の目標」で進み具合を見られます。</p>
-            </div>
-          </details>
-          <details class="srow">
-            <summary><span class="sl"><b>生年月日</b><span class="sub">見込みに年齢を出す</span></span><span class="sv" id="st-birth"></span></summary>
-            <div class="sbody">
-              <div class="tbl form">
-                <label class="tr"><span>生年月日</span><input id="s-birth" type="date"></label>
-              </div>
-              <button id="s-save-profile" type="button" class="secondary full">保存</button>
-            </div>
-          </details>
-        </section>
-        <section class="card">
-          <h2 class="ih"><span data-icon="sliders"></span>そのほか</h2>
-          <details class="srow">
-            <summary><span class="sl"><b>色と印の見方</b><span class="sub">黒・青・赤と、要確認などの印</span></span><span class="sv"></span></summary>
+            <summary><span class="sl"><b>色と印の見方</b><span class="sub">黒・青・赤と、状態の印</span></span><span class="sv"></span></summary>
             <div class="sbody legend-tbl">
               <div class="kv"><span>確定した金額</span><span class="num">黒</span></div>
-              <div class="kv"><span>見立て・予定・未確定・未入金</span><span class="num fc">青</span></div>
-              <div class="kv"><span>マイナス・赤字・対応が必要</span><span class="num ng">赤</span></div>
-              <div class="kv"><span>金額がまだ決まっていない予定額</span><span><span class="st plan">見立て</span></span></div>
-              <div class="kv"><span>手で入れる項目で、まだ入れていない</span><span><span class="st plan">未入力</span></span></div>
-              <div class="kv"><span>金額が決まった（支払日の前）</span><span><span class="st fixed">確定</span></span></div>
-              <div class="kv"><span>支払日を過ぎ、記録がある</span><span><span class="st done">支払い済み</span></span></div>
-              <div class="kv"><span>支払日を過ぎたのに記録がない</span><span><span class="st alert">要確認</span></span></div>
-              <div class="kv"><span>給料から分けたが、まだ口座に入れていない</span><span><span class="st unpaid">未入金</span></span></div>
-              <div class="kv"><span>口座に入れた</span><span><span class="st done">入金済み</span></span></div>
+              <div class="kv"><span>まだ決まっていない金額</span><span class="num fc">青</span></div>
+              <div class="kv"><span>マイナス・赤字・未精算</span><span class="num ng">赤</span></div>
+              <div class="kv"><span>支払日が今日より前</span><span><span class="st paid">支払済</span></span></div>
+              <div class="kv"><span>支払日が今日から</span><span><span class="st due">支払予定</span></span></div>
+              <div class="kv"><span>今月は払わない（0円）</span><span><span class="st none">今月なし</span></span></div>
+              <div class="kv"><span>貯金をまだ口座へ分けていない</span><span><span class="tg">未確保</span></span></div>
+              <div class="kv"><span>貯金を口座へ分けた</span><span><span class="tg ok">確保済み</span></span></div>
             </div>
           </details>
           <details class="srow">
@@ -364,6 +382,20 @@
     </form>
   </dialog>
 
+  <!-- 締め作業（持ち越しをどうするか） -->
+  <dialog id="close-dialog">
+    <div class="dialog-head"><b id="c-title"></b><button type="button" id="c-cancel" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
+    <div id="c-sum"></div>
+    <div class="tbl form">
+      <label class="tr"><span>来月への持ち越し</span><input id="c-carry" type="text" inputmode="numeric" autocomplete="off"></label>
+    </div>
+    <div class="sub list-head">持ち越しをどうする？</div>
+    <div id="c-choices" class="opts"></div>
+    <p id="c-error" class="error small"></p>
+    <button type="button" id="c-save" class="full"></button>
+    <button type="button" id="c-undo" class="secondary full" hidden>締めを取り消す</button>
+  </dialog>
+
   <!-- 給与明細の中身 -->
   <dialog id="slip-dialog">
     <div class="dialog-head"><b id="sl-title"></b><button type="button" id="sl-close" class="icon" aria-label="閉じる"><span data-icon="x"></span></button></div>
@@ -400,6 +432,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=30"></script>
+  <script type="module" src="js/app.js?v=31"></script>
 </body>
 </html>

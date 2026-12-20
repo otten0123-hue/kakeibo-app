@@ -1,16 +1,16 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=30';
-import * as D from './drive.js?v=30';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=30';
-import * as P from './payslip.js?v=30';
+import * as C from './calc.js?v=31';
+import * as D from './drive.js?v=31';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=31';
+import * as P from './payslip.js?v=31';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
-const VIEWS = { income: '給料', living: '生活費', saving: '貯蓄', settings: '設定' };
-const VIEW_ICONS = { income: 'wallet', living: 'home', saving: 'bank', settings: 'sliders' };
-const ui = { view: 'living', lvMonth: null, inYear: null, inView: 'year', inMode: 'chart', svMode: 'table' };
+const VIEWS = { income: '給料', living: '生活費', saving: '貯蓄', history: '資産の推移', bank: '銀行', settings: '設定' };
+const TAB_OF = { history: 'saving', bank: 'saving' };
+const ui = { view: 'living', lvMonth: null, inYear: null, inView: 'year', inMode: 'chart', };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 // 表 ⇔ グラフ の切り替え
@@ -196,8 +196,7 @@ function handleError(e) {
 function setView(v) {
   ui.view = v;
   for (const k of Object.keys(VIEWS)) $('view-' + k).hidden = k !== v;
-  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.view === v);
-  fill($('view-title'), icon(VIEW_ICONS[v]), VIEWS[v]);
+  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.view === (TAB_OF[v] || v));
   $('fab').hidden = true; // 画面案どおり、＋はカードの「追加」と記録の「記録する」に分けた
   $('fab').setAttribute('aria-label', v === 'living' ? '項目を追加' : '記録する');
   $('fab').classList.toggle('labeled', v === 'living');
@@ -251,7 +250,7 @@ function renderLiving() {
   const start = ledgerStart();
   const { min, max } = monthRange();
   $('lv-month').textContent = monthLabel(m);
-  $('lv-period').textContent = `${periodText(m)}${m === cur ? '　今月' : m < cur ? '' : '　これから'}`;
+  $('lv-period').textContent = periodText(m);
   $('lv-prev').disabled = m <= min;
   $('lv-next').disabled = m >= max;
 
@@ -262,9 +261,11 @@ function renderLiving() {
   const legacy = m < start;
   $('lv-hero').hidden = legacy;
   $('lv-table-card').hidden = legacy;
+  $('lv-close').hidden = legacy;
   $('lv-legacy-card').hidden = !legacy;
   if (legacy) renderLegacyItems(m);
   else renderLivingMonth(m);
+  renderHeld();
   renderOutlook(cur);
   renderRecords(m);
 }
@@ -294,7 +295,6 @@ function renderLivingMonth(m) {
 
   // 必ず払うもの（決まった6項目＋自分で足したもの）
   const fixedRows = [];
-  const seg = { alert: 0, fixed: 0, plan: 0 };
   for (const rule of C.FIXED_ITEMS) {
     const it = items.find((x) => x.key === rule.key);
     if (!it) continue;
@@ -303,23 +303,16 @@ function renderLivingMonth(m) {
     const due = bill ? bill.payDate : C.payDue(rule, m);
     const userSet = it.source === 'month' || it.source === 'routine';
     const st = C.fixedStatus({ result: result[it.key], plan: it.amount, off: it.off, hand: rule.hand, userSet, due, today: now });
-    const sub = it.cycle ? `${it.cycle === 'odd' ? '奇数' : '偶数'}月だけ` : rule.key === 'gasElec' ? `${rule.rule}・${it.source === 'forecast' ? it.basis : it.basis || '見立てなし'}` : rule.rule;
-    fixedRows.push({ it, rule, st, due, sub });
+    const sub = it.cycle ? `${it.cycle === 'odd' ? '奇数' : '偶数'}月だけ` : rule.key === 'gasElec' ? `${rule.rule}・${it.basis || '見立てなし'}` : rule.rule;
+    fixedRows.push({ it, rule, st, due, sub, v: C.fixedView({ st, due, today: now, source: it.source }) });
   }
   for (const it of items.filter((x) => x.custom && x.group === 'fixed')) {
     const st = C.fixedStatus({ result: result[it.key], plan: it.amount, today: now });
-    fixedRows.push({ it, rule: {}, st, due: null, sub: it.to ? 'この月だけ' : '毎月' });
-  }
-  for (const r of fixedRows) {
-    const a = r.st.amount || 0;
-    if (r.st.status === 'alert') seg.alert += a;
-    else if (r.st.status === 'done' || r.st.status === 'fixed') seg.fixed += a;
-    else if (r.st.status === 'plan') seg.plan += a;
+    fixedRows.push({ it, rule: {}, st, due: null, sub: it.to ? 'この月だけ' : '毎月', v: C.fixedView({ st, due: null, today: now, source: 'month' }) });
   }
 
-  // 生活費枠: 自分で足した項目と、見立てを自分で入れた項目（食費・タバコなど）。Excelの暫定予算は束ねない
-  const frame = items.filter((x) => inFrame(x, m));
-  const frameRows = frame.map((it) => {
+  // 生活費枠（猫様の生活費・食費・タバコ・自分で足した項目）。記録が予定を超えたら記録の額
+  const frameRows = items.filter((x) => inFrame(x, m)).map((it) => {
     const r = result[it.key] || 0;
     return { it, used: r, amount: Math.max(r, it.amount || 0), recorded: r > 0 && r >= (it.amount || 0) };
   });
@@ -327,68 +320,151 @@ function renderLivingMonth(m) {
   const known = new Set([...fixedRows, ...frameRows].flatMap((x) => x.it.cats));
   const livingCats = new Set(((s.categories || []).filter((c) => c.group === 'living')).map((c) => c.name));
   const otherRec = Object.entries(sumL.byCat || {}).filter(([c, v]) => livingCats.has(c) && !known.has(c) && v > 0).reduce((t, [, v]) => t + v, 0);
-  for (const f of frameRows) {
-    if (f.recorded) seg.fixed += f.amount;
-    else { seg.fixed += f.used; seg.plan += f.amount - f.used; }
-  }
-  seg.fixed += otherRec;
 
   // 貯金（給料から口座へ分ける額）
   const sv = C.savingsOut({ settings: s, plans: state.plans }, m, planDeposit);
   const save = sv.reduce((t, x) => t + x.amount, 0);
-  const outTotal = seg.alert + seg.fixed + seg.plan + save;
+  const outTotal = save + fixedRows.reduce((t, r) => t + (r.v.amount || 0), 0) + frameRows.reduce((t, f) => t + f.amount, 0) + otherRec;
+  const unsettled = C.unsettledTotal(fixedRows.map((r) => r.v));
   const inc = cache.months.find((x) => x.month === m);
   const net = inc && inc.net != null ? inc.net : null;
-  const incPlan = inc && inc.kind === 'planned';
   const left = net == null ? null : net - outTotal;
-  const estimate = seg.plan + seg.alert > 0;
-  const base = Math.max(net || 0, outTotal) || 1;
-  const w = (v) => `${((v / base) * 100).toFixed(2)}%`;
+  const end = periodText(m).split('〜')[1];
+  liveMonth = { month: m, net, outTotal, left };
   fill($('lv-hero'),
-    h('div', { class: 'lv-top' },
-      h('div', {}, h('div', { class: 'label' }, '今月の手取'), h('div', { class: `mid num${incPlan ? ' fc' : ''}` }, net == null ? '—' : C.yen(net))),
-      h('div', { class: 'r' }, h('div', { class: 'label' }, '出ていく額（貯金を含む）'), h('div', { class: `mid num${estimate ? ' fc' : ''}` }, C.yen(outTotal)))),
-    h('div', { class: 'prog lv-prog' },
-      seg.alert ? h('i', { class: 'ng', style: `width:${w(seg.alert)}` }) : null,
-      seg.fixed ? h('i', { class: 'fix', style: `width:${w(seg.fixed)}` }) : null,
-      seg.plan ? h('i', { class: 'plan', style: `width:${w(seg.plan)}` }) : null,
-      save ? h('i', { class: 'save', style: `width:${w(save)}` }) : null),
-    h('div', { class: 'prog-legend' },
-      seg.alert ? h('span', {}, h('i', { class: 'ng' }), `要確認 ${C.yen(seg.alert)}`) : null,
-      seg.fixed ? h('span', {}, h('i', { class: 'fix' }), `確定 ${C.yen(seg.fixed)}`) : null,
-      seg.plan ? h('span', {}, h('i', { class: 'plan' }), `見立て ${C.yen(seg.plan)}`) : null,
-      save ? h('span', { title: sv.map((x) => `${x.extra ? `${x.name}→${accountName(x.account)}` : accountName(x.account)} ${C.yen(x.amount)}`).join('・') }, h('i', { class: 'save' }), `貯金へ ${C.yen(save)}`) : null),
-    h('div', { class: 'kv lv-left' }, h('span', {}, '残る見込み', frameRows.length ? null : h('span', { class: 'sub' }, '（生活費枠は未設定）')),
-      h('span', { class: `num ${left != null && left < 0 ? 'ng' : 'fc'}` }, left == null ? '—' : signed(left).replace('+', ''))));
+    kv('今月の手取', net == null ? '—' : C.yen(net), 'hk', inc && inc.kind === 'planned' ? 'fc' : ''),
+    kv('出ていくお金（下の合計）', C.yen(outTotal), 'hk'),
+    kv(m === thisMonth() ? `未精算（今日〜${end}に払う分）` : '未精算（まだ払っていない分）', C.yen(unsettled), 'hk', unsettled ? 'ng' : ''),
+    h('div', { class: 'kv hk last' }, h('span', {}, '最終的に残る見込み'), h('span', { class: `num ${left != null && left < 0 ? 'ng' : ''}` }, left == null ? '—' : signed(left).replace('+', ''))));
 
-  // 1枚の表（項目｜状態｜金額）。見出し行で「必ず払うもの・貯金・生活費枠」を分ける。説明とボタンは行を押して開く画面の中
-  const paid = new Set(state.ledger.filter((e) => e.type === 'deposit' && (e.status || 'actual') === 'actual').map((e) => `${e.account}|${e.forMonth}`));
-  const line = (name, st, amt, blue, open, date = '') => h('div', open ? { class: 'tr lvr', role: 'button', tabindex: '0', onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter') open(); } } : { class: 'tr lvr' },
+  // 1枚の表（項目｜日付｜状態｜金額）。貯金 → 必ず払うもの（支払日の順）→ 生活費枠
+  const paid = new Map(state.ledger.filter((e) => e.type === 'deposit' && (e.status || 'actual') === 'actual').map((e) => [`${e.account}|${e.forMonth}`, e]));
+  const line = (name, date, st, amt, blue, open) => h('div', open ? { class: 'tr lvr', role: 'button', tabindex: '0', onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter') open(); } } : { class: 'tr lvr' },
     h('span', {}, name), h('span', { class: 'num dt' }, date), h('span', {}, st), h('span', { class: `num${blue ? ' fc' : ''}` }, amt));
-  const pill = (cls, label, alert = false) => h('span', { class: `st ${cls}` }, alert ? icon('alert') : null, label);
   const group = (name, add) => h('div', { class: 'tr lvg' }, h('span', {}, name),
     add ? h('button', { type: 'button', class: 'add', onclick: add }, icon('plus'), '追加') : h('span', {}));
-  const rows = [h('div', { class: 'tr th lvr' }, h('span', {}, '項目'), h('span', { class: 'num dt' }, '引落日'), h('span', {}, '状態'), h('span', { class: 'num' }, '金額'))];
-  rows.push(group('必ず払うもの', () => openItem(null, m, 'fixed')));
-  for (const r of fixedRows) {
-    const note = [r.sub, r.st.status === 'none' ? '' : r.due ? `支払日 ${dShort(r.due)}` : ''].filter(Boolean).join('・');
-    rows.push(line(r.it.name, pill(ST_CLS[r.st.status], ST_LABEL[r.st.status], r.st.status === 'alert'), r.st.amount == null ? '—' : C.yen(r.st.amount),
-      r.st.status === 'plan' || r.st.status === 'empty', () => openItem(r.it, m, null, note ? `${note}。` : ''), r.st.status === 'none' || !r.due ? '—' : dShort(r.due)));
-  }
+  const rows = [h('div', { class: 'tr th lvr' }, h('span', {}, '項目'), h('span', { class: 'num dt' }, '日付'), h('span', {}, '状態'), h('span', { class: 'num' }, '金額'))];
   if (sv.length) rows.push(group('貯金'));
   for (const x of sv) {
-    const done = paid.has(`${x.account}|${m}`);
-    rows.push(line(x.name === '積立' ? '積立貯金' : x.name, pill(done ? 'done' : 'unpaid', done ? '入金済み' : '未入金'), C.yen(x.amount), false, () => openAccount(x.account)));
+    const dep = paid.get(`${x.account}|${m}`);
+    const tag = h('button', { type: 'button', class: `tg${dep ? ' ok' : ''}`, onclick: (ev) => { ev.stopPropagation(); toggleSecured(x, m, dep); } }, dep ? '確保済み' : '未確保');
+    rows.push(line(x.account === 'aeon' ? '定期貯金（イオン）' : x.account === 'ufj' ? '積立貯金（UFJ）' : x.name, '', tag, C.yen(x.amount), false, () => openBank(x.account)));
+  }
+  rows.push(group('必ず払うもの', () => openItem(null, m, 'fixed')));
+  for (const r of fixedRows) {
+    const note = [r.sub, r.due ? `支払日 ${dShort(r.due)}` : ''].filter(Boolean).join('・');
+    rows.push(line(r.it.name, r.due ? dShort(r.due) : '', h('span', { class: `st ${r.v.cls}` }, r.v.label),
+      r.v.amount == null ? '—' : C.yen(r.v.amount), r.v.blue, () => openItem(r.it, m, null, note ? `${note}。` : '')));
   }
   rows.push(group('生活費枠', () => openItem(null, m, 'other')));
   for (const f of frameRows) {
-    rows.push(line(f.it.name, pill(f.recorded ? 'fixed' : 'plan', f.recorded ? '確定' : '見立て'), C.yen(f.amount), !f.recorded,
+    rows.push(line(f.it.name, '', h('span', {}), C.yen(f.amount), !f.recorded,
       () => openItem(f.it, m, null, `${frameSub(f.it, m)}${f.used ? `・使った ${C.yen(f.used)}` : ''}。`)));
   }
-  if (otherRec) rows.push(line('そのほかの記録', h('span', {}), C.yen(otherRec), false, null));
-  rows.push(h('div', { class: 'tr sum lvr' }, h('span', {}, '合計'), h('span', {}), h('span', {}), h('span', { class: `num${estimate ? ' fc' : ''}` }, C.yen(outTotal))));
-  $('lv-table-title').textContent = `生活費（${monthLabel(m)}）`;
+  if (otherRec) rows.push(line('そのほかの記録', '', h('span', {}), C.yen(otherRec), false, null));
+  rows.push(h('div', { class: 'tr sum lvr' }, h('span', {}, '合計'), h('span', {}), h('span', {}), h('span', { class: 'num' }, C.yen(outTotal))));
   $('lv-table').replaceChildren(...rows);
+
+  // 締め作業のボタンと、保留にした持ち越し
+  const cl = closeOf(m);
+  $('lv-close').textContent = cl ? `締め作業（済み：${C.CLOSE_CHOICES[cl.choice]} ${C.yen(cl.carry)}）` : '締め作業';
+  $('lv-close').classList.toggle('done', !!cl);
+}
+
+// 貯金の「未確保 ⇔ 確保済み」（確保済み＝その月の分を口座へ入れた記録）
+async function toggleSecured(x, m, dep) {
+  try {
+    if (dep) {
+      if (!confirm(`${monthLabel(m)}の${x.name}を「未確保」に戻しますか？`)) return;
+      await saveEntries({ remove: [dep] });
+    } else {
+      await saveEntries({ upsert: [C.makeDeposit({ account: x.account, forMonth: m, amount: x.amount, date: today(), settings: state.settings })] });
+    }
+    renderAll();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+// ---------- 締め作業 ----------
+let liveMonth = null; // 生活費の画面に出している月の数字（締め作業で使う）
+const closeOf = (m) => ((state.settings.living || {}).closes || {})[m] || null;
+const closeForm = { month: null, choice: 'hold' };
+
+function openClose(m) {
+  const cl = closeOf(m);
+  closeForm.month = m;
+  closeForm.choice = cl ? cl.choice : 'hold';
+  $('c-title').textContent = `締め作業（${monthLabel(m)}）`;
+  const lm = liveMonth && liveMonth.month === m ? liveMonth : null;
+  fill($('c-sum'),
+    kv('今月の手取', lm && lm.net != null ? C.yen(lm.net) : '—'),
+    kv('出ていったお金', lm ? `−${C.yen(lm.outTotal)}` : '—'));
+  $('c-carry').value = String(cl ? cl.carry : lm && lm.left != null ? Math.max(0, lm.left) : 0);
+  $('c-error').textContent = '';
+  $('c-save').textContent = `${mShort(m)}を締める`;
+  $('c-undo').hidden = !cl;
+  renderCloseChoices();
+  $('close-dialog').showModal();
+}
+
+function renderCloseChoices() {
+  fill($('c-choices'), Object.entries(C.CLOSE_CHOICES).map(([k, t]) => h('button', { type: 'button', class: `opt${closeForm.choice === k ? ' on' : ''}`, onclick: () => { closeForm.choice = k; renderCloseChoices(); } },
+    h('i', {}), t, k === 'hold' ? h('span', { class: 'sub' }, 'あとで決める（額は画面に残す）') : null)));
+}
+
+// 前の締めでUFJ・イオンへ移した記録（あれば）
+const closeEntries = (cl) => (cl && cl.transferId ? state.ledger.filter((e) => e.transferId === cl.transferId) : []);
+
+async function saveClose() {
+  const m = closeForm.month;
+  const carry = parseYen($('c-carry').value);
+  if (!(carry >= 0)) { $('c-error').textContent = '持ち越しの額を入れてください'; return; }
+  const old = closeOf(m);
+  const s = clone(state.settings);
+  s.living = s.living || {};
+  s.living.closes = s.living.closes || {};
+  const rec = { carry: Math.round(carry), choice: closeForm.choice, date: today(), transferId: null };
+  let add = [];
+  if ((closeForm.choice === 'ufj' || closeForm.choice === 'aeon') && carry > 0) {
+    add = C.makeEntries({ type: 'transfer', amount: carry, date: today(), month: m, account: 'salary', toAccount: closeForm.choice, memo: `${monthLabel(m)}の持ち越し` }, state.settings);
+    rec.transferId = add[0].transferId;
+  }
+  s.living.closes[m] = rec;
+  $('c-save').disabled = true;
+  try {
+    const remove = closeEntries(old);
+    if (remove.length || add.length) await saveEntries({ remove, upsert: add });
+    await saveSettingsAndRender(s);
+    $('close-dialog').close();
+  } catch (e) {
+    $('c-error').textContent = e.message;
+  } finally {
+    $('c-save').disabled = false;
+  }
+}
+
+async function undoClose() {
+  const m = closeForm.month;
+  if (!confirm(`${monthLabel(m)}の締めを取り消しますか？`)) return;
+  const old = closeOf(m);
+  const s = clone(state.settings);
+  delete s.living.closes[m];
+  try {
+    const remove = closeEntries(old);
+    if (remove.length) await saveEntries({ remove });
+    await saveSettingsAndRender(s);
+    $('close-dialog').close();
+  } catch (e) {
+    $('c-error').textContent = e.message;
+  }
+}
+
+// 保留にした持ち越し（金額を忘れないように、生活費の画面に出す）
+function renderHeld() {
+  const list = C.heldCarries(state.settings);
+  fill($('lv-hold'), list.map((x) => h('button', { type: 'button', class: 'hold', onclick: () => { ui.lvMonth = x.month; renderLiving(); openClose(x.month); } },
+    h('span', {}, `保留中の持ち越し（${monthLabel(x.month)}）`), h('b', { class: 'num' }, C.yen(x.carry)))));
 }
 
 // Excelの頃の月: 項目ごとの結果だけを出す
@@ -1013,35 +1089,22 @@ function renderSaving() {
   const s = state.settings;
   const month = thisMonth();
   const sb = cache.sb;
+  // 資産合計は口座の実際の残高だけ（未入金・見込みは出さない）
   $('sv-total').textContent = yen(sb.actualTotal);
-  // 口座ごとの割合（実際の残高）
   const tot = sb.actualTotal || 1;
   const shares = sb.ids.filter((id) => sb.actual[id] > 0);
   fill($('sv-share'),
-    h('div', { class: 'share' }, shares.map((id) => h('i', { style: `flex:${sb.actual[id]};background:${brandOf(id).bar}` }))),
-    h('div', { class: 'prog-legend' }, shares.map((id) => h('span', {}, h('i', { style: `background:${brandOf(id).bar}` }), `${brandOf(id).short} ${Math.round((sb.actual[id] / tot) * 100)}%`))));
-  // 実際の残高（黒）と未入金（青）は混ぜない。合わせた額は「見込み」と書いて青で出す
-  fill($('sv-total-sub'), stats([
-    stat('未入金', sb.pendingTotal ? `+${C.yen(sb.pendingTotal)}` : 'なし', sb.pendingTotal ? 'fc' : ''),
-    stat('見込み（未入金を含む）', C.yen(sb.bookTotal), sb.pendingTotal ? 'fc' : ''),
-  ], 'c2'));
+    h('span', { class: 'share' }, shares.map((id) => h('i', { style: `flex:${sb.actual[id]};background:${brandOf(id).bar}` }))),
+    h('span', { class: 'prog-legend' }, shares.map((id) => h('span', {}, h('i', { style: `background:${brandOf(id).bar}` }), `${brandOf(id).short} ${Math.round((sb.actual[id] / tot) * 100)}%`))));
 
-  // 口座のカード。押すと入金済み・送金などを記録する
+  // 口座のカード。押すとその口座の入金・出金の画面
   fill($('sv-accounts'), sb.ids.map((id) => {
     const b = brandOf(id);
-    const routine = C.ROUTINE_ACCOUNTS.find((r) => r.account === id);
-    const amt = routine ? C.routineAmount(s, id, month, planDeposit) : null;
-    // 元本の出どころ（例: イオンから150万・UFJから100万）
-    const man = (v) => (v % 10000 === 0 ? `${v / 10000}万` : C.yen(v));
-    const mv = Object.entries(C.moveTotals(cache.moves, id).received).map(([k, v]) => `${brandOf(k).short}から${man(v)}`).join('・');
-    const bx = (s.savings && s.savings.bonusExtra) || C.BONUS_EXTRA;
-    const bonusNote = bx.account === id ? `・${bx.months.join('・')}月は＋${C.yen(bx.amount)}` : '';
-    const sub = routine ? `${routine.name} 月${C.yen(amt || 0)}${bonusNote}${b.note ? `（${b.note}）` : ''}` : mv ? `元本：${mv}` : '';
-    return h('button', { type: 'button', class: 'card acc-card', style: `border-left-color:${b.color}`, onclick: () => openAccount(id) },
+    return h('button', { type: 'button', class: 'card acc-card', style: `border-left-color:${b.color}`, onclick: () => openBank(id) },
       h('span', { class: `mark ${b.cls}`, style: b.cls === 'other' ? `background:${b.color}` : null }, b.mark),
-      h('span', { class: 'acc-name' }, h('b', {}, accountName(id).replace('（元本）', '')), sub ? h('span', { class: 'sub' }, sub) : null),
-      h('span', { class: 'acc-amt' }, h('b', { class: 'num' }, C.yen(sb.actual[id])),
-        sb.pending[id] ? h('span', { class: 'st unpaid' }, `未入金 +${C.yen(sb.pending[id])}`) : null));
+      h('span', { class: 'acc-name' }, h('b', {}, accountName(id).replace('（元本）', '')), h('span', { class: 'sub' }, accSub(id, month))),
+      h('span', { class: 'acc-amt' }, h('b', { class: 'num' }, C.yen(sb.actual[id]))),
+      icon('chevron-right'));
   }));
 
   // 資産の推移（前年1月から今まで＝黒の実線、この先＝月々の貯金額で青の点線、来年12月まで）
@@ -1074,55 +1137,153 @@ function renderSaving() {
   $('sv-line').innerHTML = `<svg viewBox="0 0 ${W} ${H + 20}" width="100%" aria-hidden="true">${svg}</svg>`;
   fill($('sv-line-legend'), h('span', {}, h('i', { style: 'background:#1c1f1d' }), '実績'), h('span', {}, h('i', { class: 'dash' }), `予定（月${C.yen(nextMonthly)}で）`));
 
-  // 今年の目標（月々の貯金の合計）
-  const g = C.savingsProgress({ months: cache.months, settings: s }, month, sb.bookTotal, planDeposit);
-  $('sv-goal-title').textContent = `${g.year}年の目標`;
-  const per = C.ROUTINE_ACCOUNTS.map((r) => `${r.name} ${C.yen(C.routineAmount(s, r.account, month, planDeposit) || 0)}`).join('＋');
-  if (!g.target) {
-    fill($('sv-goal'), h('p', { class: 'muted small' }, '口座を押して、月々の貯金の額を入れると表示します'));
-  } else {
-    const ratio = Math.max(0, Math.min(1, g.increase / g.target));
-    fill($('sv-goal'),
-      kv('目標（月々の貯金の合計）', yen(g.target)),
-      h('div', { class: 'sub' }, `今の月々: ${per}（口座を押すと変えられる）`),
-      h('div', { class: 'meter', role: 'img', 'aria-label': `目標の${Math.round(ratio * 100)}%` }, h('div', { style: `width:${(ratio * 100).toFixed(1)}%` })),
-      kv(`${mShort(month)}分までの目標`, yen(g.expected)),
-      kv('今年の増加（未入金を含む）', signed(g.increase), '', signCls(g.increase)),
-      kv('目標との差', signed(g.ahead), 'strong', signCls(g.ahead)),
-      h('div', { class: 'sub' }, `${g.year - 1}年末 ${yen(g.startTotal)} からの増加。取り崩しも差し引いている。`));
+  if (ui.view === 'history') renderHistory();
+  if (ui.view === 'bank') renderBank();
+}
+
+// 口座の下の1行（例: 定期貯金 月110,000・6・12月は＋200,000／元本：イオンから150万・UFJから100万）
+function accSub(id, month) {
+  const s = state.settings;
+  const b = brandOf(id);
+  const routine = C.ROUTINE_ACCOUNTS.find((r) => r.account === id);
+  if (routine) {
+    const amt = C.routineAmount(s, id, month, planDeposit) || 0;
+    const bx = (s.savings && s.savings.bonusExtra) || C.BONUS_EXTRA;
+    const bonusNote = bx.account === id ? `・${bx.months.join('・')}月は＋${C.yen(bx.amount)}` : '';
+    return `${routine.name} 月${C.yen(amt)}${bonusNote}${b.note ? `（${b.note}）` : ''}`;
   }
+  const man = (v) => (v % 10000 === 0 ? `${v / 10000}万` : C.yen(v));
+  const mv = Object.entries(C.moveTotals(cache.moves, id).received).map(([k, v]) => `${brandOf(k).short}から${man(v)}`).join('・');
+  return mv ? `元本：${mv}` : '';
+}
 
-  // この先いくらになるか（年齢つき）
-  const actual = cache.months.filter((x) => x.kind !== 'planned' && x.month <= month);
-  const pace = C.actualPace(actual);
-  const paces = [{ label: '月々の貯金額で', monthly: nextMonthly }, { label: '直近12か月の実績で', monthly: pace }];
-  const birth = s.savings && (s.savings.birthDate || s.savings.birthMonth);
-  $('sv-proj-note').textContent = `見込み ${yen(sb.bookTotal)}（未入金を含む）から計算。月々の貯金額で＝月${yen(nextMonthly)}を毎月入れた場合。直近12か月の実績で＝直近12か月の平均 月${yen(pace)}（取り崩しも差し引いた額）。${birth ? '' : '設定で生年月日を入れると年齢も出ます。'}`;
-  const tbl = C.projectionTable({ start: sb.bookTotal, paces, birthMonth: birth, month });
-  fill($('sv-proj'),
-    row('th', td(''), ...paces.map((p) => tn(p.label))),
-    tbl.map((r) => row('', h('span', {}, r.label, r.age != null ? h('span', { class: 'sub age' }, `${r.age}歳`) : null), ...r.values.map((v) => tn(v == null ? '—' : C.yen(v), 'fc')))));
+// ---------- 資産の推移（月末の残高を口座ごとに） ----------
+const svUi = { hsYear: null, bank: null, bkMode: 'month', bkMonth: null, bkYear: null };
+const endBal = (m) => C.balancesAtMonthEnd(cache.ctx, m);
+function firstDataMonth() {
+  const lm = (state.legacy && state.legacy.months) || [];
+  return lm.length ? lm[0].month : thisMonth();
+}
 
-  // これまでの年末残高（表とグラフを切り替える）
-  setMode('sv', ui.svMode);
-  const ye = C.yearEndTotals(cache.months).filter((y) => y.total > 0);
-  const label = (y) => y.year + (y.month.endsWith('-12') ? '' : `（${mShort(y.month)}まで）`);
-  $('sv-table').replaceChildren(
-    row('th', td('年'), tn('年末の合計'), tn('増減')),
-    ...[...ye].reverse().map((y, i, arr) => {
-      const dd = arr[i + 1] ? y.total - arr[i + 1].total : null;
-      return row('', td(label(y)), tn(C.yen(y.total)), tn(signed(dd), signCls(dd)));
-    }));
-  const max = Math.max(...ye.map((y) => y.total), 1);
-  $('sv-chart').replaceChildren(...[...ye].reverse().map((y, i, arr) => {
-    const before = arr[i + 1];
-    const dd = before ? y.total - before.total : null;
-    return h('div', { class: 'hbar', title: `${label(y)} ${yen(y.total)}` },
-      h('span', { class: 'cat' }, y.year),
-      h('span', { class: 'track' }, h('span', { class: 'fill', style: `width:${Math.max(1, (y.total / max) * 100).toFixed(1)}%` })),
-      h('span', { class: 'num' }, C.yen(y.total)),
-      h('span', { class: `num ${signCls(dd)}` }, signed(dd)));
-  }));
+function openHistory() {
+  svUi.hsYear = svUi.hsYear || thisMonth().slice(0, 4);
+  setView('history');
+  renderHistory();
+}
+
+function renderHistory() {
+  const sb = cache.sb;
+  const ids = sb.ids;
+  const y = svUi.hsYear;
+  const cur = thisMonth();
+  $('hs-year').textContent = `${y}年`;
+  $('hs-prev').disabled = y <= firstDataMonth().slice(0, 4);
+  $('hs-next').disabled = y >= cur.slice(0, 4);
+  const head = row('th', td('時点'), ...ids.map((id) => tn(brandOf(id).short)), tn('合計'));
+  const rows = [];
+  const total = (b) => ids.reduce((t, id) => t + (b[id] || 0), 0);
+  let prev = null;
+  const first = firstDataMonth();
+  const ms = [];
+  for (let i = 1; i <= 12; i++) { const m = C.ym(Number(y), i); if (m >= first && m < cur) ms.push(m); }
+  if (ms.length) { const p = C.addMonths(ms[0], -1); if (p >= first) prev = total(endBal(p)); }
+  for (const m of ms) {
+    const b = endBal(m);
+    const t = total(b);
+    const d = prev == null ? null : t - prev;
+    prev = t;
+    rows.push(h('details', { class: 'hsr' },
+      h('summary', { class: 'tr' }, td(`${Number(m.slice(5))}月末`), ...ids.map((id) => tn(C.yen(b[id] || 0))),
+        h('span', { class: 'num' }, h('b', {}, C.yen(t)), d == null ? null : h('span', { class: `dd ${d < 0 ? 'ng' : 'muted'}` }, signed(d)))),
+      h('div', { class: 'hs-body' }, ids.map((id) => {
+        const lines = bankLines(id, m);
+        return lines.length ? h('div', { class: 'tbl bk' }, h('div', { class: 'tr lvg' }, h('span', {}, accountName(id).replace('（元本）', '')), h('span', {})),
+          lines.map((l) => h('div', { class: 'tr' }, h('span', {}, l.name), tn(signed(l.amount), l.amount < 0 ? 'ng' : '')))) : null;
+      }), ids.every((id) => !bankLines(id, m).length) ? h('p', { class: 'sub' }, '入金・出金なし') : null)));
+  }
+  if (y === cur.slice(0, 4)) {
+    const t = sb.actualTotal;
+    rows.push(h('div', { class: 'tr now' }, td('今'), ...ids.map((id) => tn(C.yen(sb.actual[id] || 0))),
+      h('span', { class: 'num' }, h('b', {}, C.yen(t)), prev == null ? null : h('span', { class: `dd ${t - prev < 0 ? 'ng' : 'muted'}` }, signed(t - prev)))));
+  }
+  $('hs-table').style.setProperty('--cols', ids.length);
+  $('hs-table').replaceChildren(head, ...rows.reverse());
+}
+
+// ---------- 銀行の詳細（入金・出金の一覧） ----------
+// その口座のその月の入金・出金。Excelの頃の月はExcelの列のとおり、アプリの月は記録から
+function bankLines(id, m) {
+  if (m < ledgerStart()) return C.legacyAccountLines(((state.legacy && state.legacy.months) || []).find((r) => r.month === m), id);
+  const routine = C.ROUTINE_ACCOUNTS.find((r) => r.account === id);
+  return state.ledger.filter((e) => e.account === id && e.month === m && (e.status || 'actual') === 'actual')
+    .sort((a, b) => (a.date + a.createdAt).localeCompare(b.date + b.createdAt))
+    .map((e) => {
+      let name = e.memo || e.category;
+      if (e.type === 'deposit') name = `${routine ? routine.name : '貯金'}（給料から・${e.memo}）`;
+      else if (e.type === 'transfer') {
+        const p = state.ledger.find((x) => x.transferId === e.transferId && x !== e);
+        name = `${e.amount < 0 ? `${accountName(p && p.account)}へ` : `${accountName(p && p.account)}から`}${e.memo ? `（${e.memo}）` : ''}`;
+      }
+      return { name, amount: e.amount };
+    });
+}
+
+function openBank(id) {
+  svUi.bank = id;
+  svUi.bkMonth = C.addMonths(thisMonth(), 0);
+  svUi.bkYear = thisMonth().slice(0, 4);
+  setView('bank');
+  renderBank();
+}
+
+function renderBank() {
+  const id = svUi.bank;
+  const sb = cache.sb;
+  const b = brandOf(id);
+  fill($('bk-hero'), h('div', { class: 'hero-tap' },
+    h('span', { class: `mark ${b.cls}`, style: b.cls === 'other' ? `background:${b.color}` : null }, b.mark),
+    h('span', { class: 'acc-name' }, h('b', {}, accountName(id).replace('（元本）', '')), h('span', { class: 'sub' }, '今の残高')),
+    h('b', { class: 'num big2' }, C.yen(sb.actual[id] || 0))));
+  for (const x of $('bk-mode').querySelectorAll('button')) x.classList.toggle('active', x.dataset.mode === svUi.bkMode);
+  const first = firstDataMonth();
+  const cur = thisMonth();
+  const line = (name, v, cls = '') => h('div', { class: `tr ${cls}` }, h('span', {}, name), tn(signed(v), v < 0 ? 'ng' : ''));
+  const bal = (name, v, cls) => h('div', { class: `tr ${cls}` }, h('span', {}, name), tn(C.yen(v || 0)));
+  const head = h('div', { class: 'tr th' }, h('span', {}, '内容'), h('span', { class: 'num' }, '入金・出金'));
+  if (svUi.bkMode === 'month') {
+    const m = svUi.bkMonth;
+    $('bk-when').textContent = monthLabel(m);
+    $('bk-prev').disabled = m <= first;
+    $('bk-next').disabled = m >= cur;
+    const lines = bankLines(id, m);
+    const p = C.addMonths(m, -1);
+    fill($('bk-table'), head,
+      p >= first ? bal(`${mShort(p)}末の残高`, endBal(p)[id], 'muted') : null,
+      ...lines.map((l) => line(l.name, l.amount)),
+      lines.length ? null : h('div', { class: 'tr' }, h('span', { class: 'sub' }, '入金・出金なし'), h('span', {})),
+      bal(m === cur ? '今の残高' : `${mShort(m)}末の残高`, m === cur ? sb.actual[id] : endBal(m)[id], 'sum'));
+  } else {
+    const y = svUi.bkYear;
+    $('bk-when').textContent = `${y}年`;
+    $('bk-prev').disabled = y <= first.slice(0, 4);
+    $('bk-next').disabled = y >= cur.slice(0, 4);
+    const out = [head];
+    for (let i = 12; i >= 1; i--) {
+      const m = C.ym(Number(y), i);
+      if (m < first || m > cur) continue;
+      out.push(h('div', { class: 'tr lvg' }, h('span', {}, mShort(m)), h('span', { class: 'num' }, `${m === cur ? '今の残高' : '残高'} ${C.yen((m === cur ? sb.actual[id] : endBal(m)[id]) || 0)}`)));
+      const lines = bankLines(id, m);
+      out.push(...lines.map((l) => line(l.name, l.amount)));
+      if (!lines.length) out.push(h('div', { class: 'tr' }, h('span', { class: 'sub' }, '入金・出金なし'), h('span', {})));
+    }
+    $('bk-table').replaceChildren(...out);
+  }
+}
+
+function bankStep(d) {
+  if (svUi.bkMode === 'month') svUi.bkMonth = C.addMonths(svUi.bkMonth, d);
+  else svUi.bkYear = String(Number(svUi.bkYear) + d);
+  renderBank();
 }
 
 // 口座間の移動のまとめ（例: 「イオン銀行から 1,500,000・UFJから 1,000,000」「楽天証券へ 1,000,000」）
@@ -1792,8 +1953,6 @@ const GROUP_LABEL = { living: '生活費', special: '特別支出', income: '収
 
 function renderSettings() {
   const s = state.settings;
-  const sv = s.savings || {};
-  $('s-birth').value = sv.birthDate || (sv.birthMonth ? `${sv.birthMonth}-01` : '');
   draftCats = clone(s.categories);
   renderCats();
   const slips = (state.payslips && state.payslips.slips) || [];
@@ -1807,22 +1966,117 @@ function renderSettings() {
   $('s-files').textContent = `記録 ${state.ledger.length}件／Excel移行 ${state.legacy.months.length}か月／予定 ${(state.plans && state.plans.months.length) || 0}か月／アプリでの記録は${monthLabel(ledgerStart())}分から`;
   // 各行の右の値
   const sumV = (id, v, blue = false) => { $(id).textContent = v; $(id).classList.toggle('fc', blue); };
-  sumV('st-slip', slips.length ? `${slips.length}件` : 'まだなし', !slips.length);
-  const m = thisMonth();
-  const defs = C.livingItemDefs(s, m);
-  const plan = C.livingPlan({ settings: s, plans: state.plans, history: cache.months.filter((x) => x.kind !== 'planned' && x.month < m) }, m);
-  sumV('st-fixed', `${C.FIXED_ITEMS.length + defs.filter((x) => x.custom && x.group === 'fixed').length}項目`);
-  const frameN = plan.filter((x) => inFrame(x, m)).length;
-  sumV('st-frame', frameN ? `${frameN}項目` : 'まだなし', !frameN);
-  sumV('st-bill', bl.length ? `${bl.length}件` : 'まだなし', !bl.length);
+  const mails = s.mail || {};
+  for (const k of ['payslip', 'tf']) {
+    const list = mails[k] || [];
+    sumV(k === 'payslip' ? 'st-slip' : 'st-bill', list.length ? `${list.length}件` : 'なし');
+    fill($(`s-mail-${k}`), list.length
+      ? list.map((a) => h('div', { class: 'kv' }, h('span', {}, a), h('button', { type: 'button', class: 'link', onclick: () => removeMail(k, a) }, '外す')))
+      : h('p', { class: 'sub' }, 'アドレスはまだありません（差出人で絞らずに読んでいます）'));
+  }
   sumV('st-cats', `${s.categories.filter((c) => !c.hidden).length}個`);
-  fill($('st-routine'), C.ROUTINE_ACCOUNTS.map((r) => h('div', {}, `${brandOf(r.account).short} ${C.yen(C.routineAmount(s, r.account, m, planDeposit) || 0)}`)));
-  const goal = C.savingsProgress({ months: cache.months, settings: s }, m, cache.sb.bookTotal, planDeposit);
-  sumV('st-goal', goal.target ? C.yen(goal.target) : '未設定', !goal.target);
-  sumV('st-birth', sv.birthDate ? sv.birthDate.replace(/-/g, '/') : sv.birthMonth ? sv.birthMonth.replace('-', '/') : '未設定', !(sv.birthDate || sv.birthMonth));
   const lm = state.legacy.months;
   $('st-legacy-range').textContent = lm.length ? `${monthLabel(lm[0].month)}〜${monthLabel(lm[lm.length - 1].month)}` : '';
   sumV('st-legacy', `${lm.length}か月`);
+  renderBase();
+  renderTargets();
+}
+
+// ---------- メールの取り込み: 差出人のアドレス（settings.mail.payslip / tf。GASがこのアドレスのメールだけを読む） ----------
+async function saveMails(fn) {
+  const s = clone(state.settings);
+  s.mail = s.mail || {};
+  fn(s.mail);
+  try {
+    await saveSettingsAndRender(s, $('s-msg'));
+  } catch (e) {
+    $('s-msg').textContent = e.message;
+  }
+}
+function addMail() {
+  const k = $('s-mail-kind').value;
+  const a = $('s-mail-addr').value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a)) { $('s-msg').textContent = 'メールアドレスを入れてください'; return; }
+  $('s-mail-addr').value = '';
+  saveMails((ml) => { ml[k] = [...new Set([...(ml[k] || []), a])]; });
+}
+function removeMail(k, a) {
+  if (!confirm(`${a} を外しますか？`)) return;
+  saveMails((ml) => { ml[k] = (ml[k] || []).filter((x) => x !== a); });
+}
+
+// ---------- 生活費の基本の額（変えた額は今月から。締めた月は変えない） ----------
+const baseFrom = () => (closeOf(thisMonth()) ? C.addMonths(thisMonth(), 1) : thisMonth());
+function baseRows() {
+  const s = state.settings;
+  const m = baseFrom();
+  const lv = s.living || {};
+  const bx = (s.savings && s.savings.bonusExtra) || C.BONUS_EXTRA;
+  const frame = (key) => { const v = C.valueFrom(lv.routines && lv.routines[key], m); return v != null ? v : C.FRAME_DEFAULTS[key]; };
+  const name = (key) => (C.livingItemDefs(s, m).find((x) => x.key === key) || {}).name;
+  return [
+    { key: 'aeon', name: '定期貯金（イオン）', sub: `毎月＋賞与の月（${bx.months.join('・')}月）`, value: C.routineAmount(s, 'aeon', m, planDeposit) || 0, bonus: bx.amount },
+    { key: 'ufj', name: '積立貯金（UFJ）', sub: '毎月', value: C.routineAmount(s, 'ufj', m, planDeposit) || 0 },
+    { key: 'cat', name: name('cat'), sub: '毎月', value: frame('cat') },
+    { key: 'food', name: name('food'), sub: '毎月', value: frame('food') },
+    { key: 'tobacco', name: 'タバコ', sub: `1箱×日数（${startDay()}日〜翌${startDay() - 1}日）`, value: C.tobaccoPrice(s, m) || 520, unit: '円' },
+  ];
+}
+function renderBase() {
+  const m = baseFrom();
+  $('s-base-note').textContent = `変えた額は${monthLabel(m)}から。締めた月は変えない`;
+  fill($('s-base'), baseRows().map((r) => {
+    const amt = h('input', { type: 'text', inputmode: 'numeric', value: String(r.value), 'aria-label': r.name });
+    const bonus = r.bonus != null ? h('input', { type: 'text', inputmode: 'numeric', value: String(r.bonus), 'aria-label': '賞与の月の上乗せ' }) : null;
+    return h('details', { class: 'srow' },
+      h('summary', {}, h('span', { class: 'sl' }, h('b', {}, r.name), h('span', { class: 'sub' }, r.sub)),
+        h('span', { class: 'sv num' }, r.bonus != null ? `${C.yen(r.value)}＋${C.yen(r.bonus)}` : `${C.yen(r.value)}${r.unit || ''}`)),
+      h('div', { class: 'sbody' },
+        h('div', { class: 'tbl form' },
+          h('label', { class: 'tr' }, h('span', {}, r.key === 'tobacco' ? '1箱の値段' : r.bonus != null ? '毎月' : '金額'), amt),
+          bonus ? h('label', { class: 'tr' }, h('span', {}, '賞与の月の上乗せ'), bonus) : null),
+        h('button', { type: 'button', class: 'secondary full', onclick: () => saveBase(r.key, parseYen(amt.value), bonus ? parseYen(bonus.value) : null) }, '保存')));
+  }));
+}
+async function saveBase(key, amount, bonus) {
+  if (!(amount >= 0) || (bonus != null && !(bonus >= 0))) { $('s-msg').textContent = '金額を入れてください'; return; }
+  const s = clone(state.settings);
+  const m = baseFrom();
+  const put = (list, rec) => (list || []).filter((p) => p.from < m).concat(rec);
+  if (key === 'aeon' || key === 'ufj') {
+    const sv = (s.savings = s.savings || {});
+    sv.routines = sv.routines || {};
+    let list = sv.routines[key] || [];
+    // はじめて設定するときは、それより前の月の額を残す（前の月が変わらないように）
+    if (!list.length) list = [{ from: '2000-01', amount: C.routineAmount(state.settings, key, C.addMonths(m, -1), planDeposit) || 0 }];
+    sv.routines[key] = put(list, { from: m, amount: Math.round(amount) });
+    if (bonus != null) sv.bonusExtra = { ...((sv.bonusExtra) || C.BONUS_EXTRA), amount: Math.round(bonus) };
+  } else if (key === 'tobacco') {
+    s.tobacco = s.tobacco || {};
+    s.tobacco.prices = put(s.tobacco.prices, { from: m, price: Math.round(amount) });
+  } else {
+    s.living = s.living || {};
+    s.living.routines = s.living.routines || {};
+    s.living.routines[key] = put(s.living.routines[key], { from: m, amount: Math.round(amount) });
+  }
+  try {
+    await saveSettingsAndRender(s, $('s-msg'));
+  } catch (e) {
+    $('s-msg').textContent = e.message;
+  }
+}
+
+// ---------- 貯金・積立の目標（今のペース） ----------
+function renderTargets() {
+  const s = state.settings;
+  const m = thisMonth();
+  const rows = C.savingTargets({ settings: s, legacy: state.legacy }, m, cache.sb.bookTotal, 5, planDeposit);
+  fill($('s-target'), row('th', td('年'), tn('1年で貯める'), tn('年末の資産')),
+    rows.map((r) => row('', td(`${r.year}年`), tn(C.yen(r.saving)), tn(C.yen(r.end)))));
+  const man = (v) => (v % 10000 === 0 ? `${v / 10000}万` : C.yen(v));
+  const bx = (s.savings && s.savings.bonusExtra) || C.BONUS_EXTRA;
+  const nx = C.addMonths(m, 1);
+  $('s-target-note').textContent = `月々の額（イオン${man(C.routineAmount(s, 'aeon', nx, planDeposit) || 0)}・UFJ${man(C.routineAmount(s, 'ufj', nx, planDeposit) || 0)}・賞与の月${man(bx.amount)}）だけで計算。取り崩しと運用の増減は入れない`;
 }
 
 function renderCats() {
@@ -1831,17 +2085,6 @@ function renderCats() {
     h('div', { class: 'checks' }, draftCats.filter((c) => c.group === g).map((c) => h('label', { class: 'check' },
       h('input', { type: 'checkbox', checked: !c.hidden, onchange: (ev) => { if (ev.target.checked) delete c.hidden; else c.hidden = true; } }),
       c.name))))));
-}
-
-async function saveProfile() {
-  const s = clone(state.settings);
-  const v = $('s-birth').value;
-  s.savings = { ...(s.savings || {}), birthDate: v || null, birthMonth: v ? v.slice(0, 7) : null };
-  try {
-    await saveSettingsAndRender(s, $('s-msg'));
-  } catch (e) {
-    $('s-msg').textContent = e.message;
-  }
 }
 
 async function saveCats() {
@@ -1897,7 +2140,8 @@ function bind() {
   for (const el of document.querySelectorAll('[data-icon]')) el.replaceChildren(icon(el.dataset.icon));
   $('btn-login').addEventListener('click', () => D.login());
   $('btn-retry').addEventListener('click', reload);
-  $('btn-reload').addEventListener('click', () => (D.loadToken() ? reload() : D.login({ silent: D.signedInBefore() })));
+  for (const b of document.querySelectorAll('.reload')) b.addEventListener('click', () => (D.loadToken() ? reload() : D.login({ silent: D.signedInBefore() })));
+  for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => setView(b.dataset.back));
   $('btn-logout').addEventListener('click', () => { D.logout(); show('screen-login'); });
   for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => setView(b.dataset.view));
   // 生活費の画面の＋は「項目を追加」。ほかの画面は記録
@@ -1913,7 +2157,18 @@ function bind() {
 
   $('lv-prev').addEventListener('click', () => { ui.lvMonth = C.addMonths(ui.lvMonth, -1); renderLiving(); });
   $('lv-next').addEventListener('click', () => { ui.lvMonth = C.addMonths(ui.lvMonth, 1); renderLiving(); });
-  for (const p of ['in', 'sv']) {
+  $('lv-close').addEventListener('click', () => openClose(ui.lvMonth));
+  $('c-save').addEventListener('click', saveClose);
+  $('c-undo').addEventListener('click', undoClose);
+  $('c-cancel').addEventListener('click', () => $('close-dialog').close());
+  $('sv-hero').addEventListener('click', openHistory);
+  $('hs-prev').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) - 1); renderHistory(); });
+  $('hs-next').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) + 1); renderHistory(); });
+  $('bk-prev').addEventListener('click', () => bankStep(-1));
+  $('bk-next').addEventListener('click', () => bankStep(1));
+  for (const b of $('bk-mode').querySelectorAll('button')) b.addEventListener('click', () => { svUi.bkMode = b.dataset.mode; renderBank(); });
+  $('bk-add').addEventListener('click', () => openAccount(svUi.bank));
+  for (const p of ['in']) {
     for (const b of $(`${p}-mode`).querySelectorAll('button')) b.addEventListener('click', () => { ui[`${p}Mode`] = b.dataset.mode; setMode(p, b.dataset.mode); });
   }
   for (const b of $('in-view').querySelectorAll('button')) b.addEventListener('click', () => { ui.inView = b.dataset.v; renderIncome(); });
@@ -1950,7 +2205,7 @@ function bind() {
   $('e-delete').addEventListener('click', deleteEntry);
 
   // 設定
-  $('s-save-profile').addEventListener('click', saveProfile);
+  $('s-mail-add').addEventListener('click', addMail);
   $('s-slip-files').addEventListener('change', importPickedSlips);
   $('s-slip-forget').addEventListener('click', () => { localStorage.removeItem(PW_KEY); renderSettings(); });
   $('sl-close').addEventListener('click', () => $('slip-dialog').close());

@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=30';
-import * as PS from './payslip.js?v=30';
+import * as C from './calc.js?v=31';
+import * as PS from './payslip.js?v=31';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -348,6 +348,36 @@ function unitTests() {
   const catS = C.normalizeSettings({ ...bS, categories: [{ name: 'クレカ（TF）', group: 'living' }], accounts: [] });
   const sumR = C.summarizeLedger(be4.upsert, '2026-12', catS);
   eq('立替（仕事）は生活費に数えない（口座からは請求額どおり出る）', [sumR.living, sumR.flow.salary], [52397, -243197]);
+
+  {
+  // 画面案 第3版: 必ず払うものの状態は日付で決める・金額の色は確定かどうか
+  const T3 = '2026-12-20';
+  eq('支払日が今日より前は支払済', C.fixedView({ st: { status: 'alert', amount: 160000 }, due: '2026-12-16', today: T3, source: 'excel' }).label, '支払済');
+  eq('Excelの予定の額は黒（確定）', C.fixedView({ st: { status: 'alert', amount: 160000 }, due: '2026-12-16', today: T3, source: 'excel' }).blue, false);
+  eq('支払日が今日からは支払予定', C.fixedView({ st: { status: 'fixed', amount: 43387 }, due: '2027-01-04', today: T3, source: 'forecast' }).label, '支払予定');
+  eq('支払日が今日なら支払予定', C.fixedView({ st: { status: 'plan', amount: 1 }, due: T3, today: T3, source: 'forecast' }).label, '支払予定');
+  eq('見立て（過去の平均）の額は青（未定）', C.fixedView({ st: { status: 'plan', amount: 20146 }, due: '2027-01-10', today: T3, source: 'forecast' }).blue, true);
+  eq('今月なしは0', C.fixedView({ st: { status: 'none', amount: 0 }, due: '2027-01-12', today: T3, source: 'month' }).label, '今月なし');
+  eq('未精算＝支払予定の合計（TF＋ガス）', C.unsettledTotal([
+    { label: '支払済', amount: 160000 }, { label: '今月なし', amount: 0 }, { label: '支払予定', amount: 43387 }, { label: '支払予定', amount: 20146 }]), 63533);
+
+  // 銀行の詳細: Excelの頃の月は列のとおり
+  const rec = { month: '2026-11', ufj: { deposit: 35000, items: [{ memo: 'こたはちの去勢', amount: -47600 }] }, aeon: { deposit: 110000 }, rakuten: { profit: 5 } };
+  eq('UFJの入金・出金（Excel）', JSON.stringify(C.legacyAccountLines(rec, 'ufj')), JSON.stringify([{ name: '積立（給料から）', amount: 35000 }, { name: 'こたはちの去勢', amount: -47600 }]));
+  eq('イオンの定期貯金（Excel）', C.legacyAccountLines(rec, 'aeon')[0].name, '定期貯金（給料から）');
+  eq('楽天の利益確定（Excel）', C.legacyAccountLines(rec, 'rakuten')[0].amount, 5);
+
+  // 貯金・積立の目標（今のペース）
+  const st = { ledgerStartMonth: '2026-12', savings: { routines: { aeon: [{ from: '2000-01', amount: 110000 }], ufj: [{ from: '2000-01', amount: 35000 }] } } };
+  const lg = { months: [{ month: '2026-11', aeon: { deposit: 110000 }, ufj: { deposit: 35000 } }] };
+  eq('1年で貯める（2027年: 145,000×12＋賞与20万×2）', C.yearSaving({ settings: st, legacy: lg }, 2027), 145000 * 12 + 400000);
+  const tg = C.savingTargets({ settings: st, legacy: lg }, '2026-12', 1000000, 2);
+  eq('年末の資産（今年は今の額のまま）', tg[0].end, 1000000);
+  eq('年末の資産（来年は1年分を足す）', tg[1].end, 1000000 + 145000 * 12 + 400000);
+
+  // 締め作業の保留
+  eq('保留の持ち越しだけ出す', JSON.stringify(C.heldCarries({ living: { closes: { '2026-12': { carry: 184044, choice: 'hold' }, '2026-11': { carry: 1, choice: 'ufj' } } } })), JSON.stringify([{ month: '2026-12', carry: 184044 }]));
+  }
 }
 
 // ---------- 照合 ----------
