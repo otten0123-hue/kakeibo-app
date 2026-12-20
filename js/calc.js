@@ -395,9 +395,18 @@ export function livingItemDefs(settings, month) {
   });
   const custom = (lv.custom || [])
     .filter((c) => c.from <= month && (!c.to || c.to >= month))
-    .map((c) => ({ key: c.key, name: c.name, cats: c.cats && c.cats.length ? c.cats : [c.name], group: c.group === 'fixed' ? 'fixed' : 'other', custom: true, renamable: true, from: c.from, to: c.to || null }));
-  const order = ['fixed', 'other', 'budget'];
-  return order.flatMap((g) => [...base, ...custom].filter((it) => it.group === g));
+    .map((c) => ({ key: c.key, name: c.name, cats: c.cats && c.cats.length ? c.cats : [c.name], group: ['fixed', 'cash'].includes(c.group) ? c.group : 'other', custom: true, renamable: true, from: c.from, to: c.to || null }));
+  // アプリで記録する月（ledgerStartMonth から）: 猫様の生活費と食費は「生活費（人＋猫）」1つにまとめ、小遣いは「平日のお小遣い」（2026-12-20 決定）
+  let list = [...base, ...custom];
+  if (month >= ((settings && settings.ledgerStartMonth) || '9999-12')) {
+    const o = ov.living || {};
+    const cats = base.filter((x) => x.key === 'cat' || x.key === 'food').flatMap((x) => x.cats);
+    list = list.filter((x) => x.key !== 'cat' && x.key !== 'food').map((x) => (x.key === 'pocket' && !(ov.pocket && ov.pocket.name) ? { ...x, name: '平日のお小遣い' } : x));
+    list.push({ key: 'living', name: o.name || '生活費（人＋猫）', cats: [...new Set([...cats, ...(o.cats || [])])], group: 'budget', merged: true });
+  }
+  const order = ['fixed', 'other', 'budget', 'cash'];
+  const budgetOrder = list.some((x) => x.merged) ? ['living', 'tobacco', 'pocket'] : [];
+  return order.flatMap((g) => list.filter((it) => it.group === g).sort((a, b) => (g === 'budget' && budgetOrder.length ? (budgetOrder.indexOf(a.key) + 1 || 9) - (budgetOrder.indexOf(b.key) + 1 || 9) : 0)));
 }
 
 // 月次サマリ（summarizeRecord / summarizeLedger の結果）→ 項目ごとの金額
@@ -1174,9 +1183,9 @@ export function savingsOut({ settings }, month, fallback = null) {
 }
 
 // ---------- 生活費枠の初期値（2026-12-20 決定） ----------
-// 猫様の生活費 30,000／食費 25,000／タバコ＝1箱の値段（なければ520円）×1日の箱数×その月の日数（15日〜翌14日）
+// 生活費（人＋猫） 55,000／タバコ＝1箱の値段（なければ520円）×1日の箱数×その月の日数（15日〜翌14日）／平日のお小遣い 24,000（Excelの暫定予算の小遣い）
 // アプリで記録している月（ledgerStartMonth から）だけに使う。Excelの頃の月はExcelの値のまま
-export const FRAME_DEFAULTS = { cat: 30000, food: 25000, tobacco: 'tobacco' };
+export const FRAME_DEFAULTS = { living: 55000, tobacco: 'tobacco', pocket: 24000 };
 export function frameDefault(key, settings, month) {
   const d = FRAME_DEFAULTS[key];
   if (d == null) return null;
@@ -1320,4 +1329,71 @@ export const CLOSE_CHOICES = { hold: '保留', misc: '雑費で消化', ufj: 'UF
 export function heldCarries(settings) {
   const cl = (settings && settings.living && settings.living.closes) || {};
   return Object.entries(cl).filter(([, c]) => c && c.choice === 'hold').map(([month, c]) => ({ month, carry: c.carry })).sort((a, b) => a.month.localeCompare(b.month));
+}
+
+// ---------- 画面案 第4版（2026-12-20 決定） ----------
+// 生活費（人＋猫）の週の予算: 月の額 ÷ その月の日数 × 7日。会計月の初日から7日ずつ区切り、最後の週は残りの日数
+//   最後の週は「月の額 − ほかの週の合計」にして、合計がちょうど月の額になるようにする
+export function weekBudgets(month, total, startDay = 15) {
+  const days = daysInAccountingMonth(month);
+  const first = new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, startDay);
+  const iso = (d) => isoLocal(d).slice(0, 10);
+  const out = [];
+  let used = 0;
+  for (let i = 0; i < days; i += 7) {
+    const n = Math.min(7, days - i);
+    const from = new Date(first); from.setDate(first.getDate() + i);
+    const to = new Date(first); to.setDate(first.getDate() + i + n - 1);
+    const last = i + 7 >= days;
+    const budget = last ? total - used : Math.round((total / days) * n);
+    used += budget;
+    out.push({ from: iso(from), to: iso(to), days: n, budget });
+  }
+  return out;
+}
+
+// その年の口座ごとの貯金: 見込み（入れる予定の額）と実績（実際に口座へ入れた額）
+//   Excelの頃の月: どちらもExcelの定期貯金・積立の列／アプリの月: 見込み＝月々の額（賞与の月の上乗せ込み）、実績＝「確保済み」の記録
+export function yearSavingByAccount({ settings, legacy, ledger }, year, fallback = null) {
+  const start = (settings && settings.ledgerStartMonth) || '9999-12';
+  const out = {};
+  for (const r of ROUTINE_ACCOUNTS) out[r.account] = { plan: 0, actual: 0 };
+  for (let i = 1; i <= 12; i++) {
+    const m = ym(Number(year), i);
+    for (const r of ROUTINE_ACCOUNTS) {
+      const o = out[r.account];
+      if (m < start) {
+        const rec = ((legacy && legacy.months) || []).find((x) => x.month === m);
+        const v = (rec && rec[r.account] && rec[r.account].deposit) || 0;
+        o.plan += v;
+        o.actual += v;
+      } else {
+        o.plan += depositAmount(settings, r.account, m, fallback) || 0;
+        o.actual += sum((ledger || []).filter((e) => e.type === 'deposit' && e.account === r.account && e.forMonth === m && (e.status || 'actual') === 'actual').map((e) => e.amount));
+      }
+    }
+  }
+  return out;
+}
+
+// 口座ごとのシミュレーション: 今の残高（未入金の貯金を含む）に、来月から年末までの月々の額を足していく
+//   start = { aeon, ufj, rakuten, ... }。楽天証券など月々の額がない口座はそのまま。取り崩し・運用の増減は入れない
+export function simulateAccounts({ settings }, month, start, toYear, fallback = null) {
+  const bal = { ...start };
+  const rows = [];
+  const y0 = Number(month.slice(0, 4));
+  for (let y = y0; y <= toYear; y++) {
+    const saving = {};
+    for (const r of ROUTINE_ACCOUNTS) saving[r.account] = 0;
+    for (let i = 1; i <= 12; i++) {
+      const m = ym(y, i);
+      for (const r of ROUTINE_ACCOUNTS) {
+        const a = depositAmount(settings, r.account, m, fallback) || 0;
+        saving[r.account] += a;
+        if (m > month) bal[r.account] = (bal[r.account] || 0) + a;
+      }
+    }
+    rows.push({ year: String(y), saving, balance: { ...bal }, total: sum(Object.values(bal)) });
+  }
+  return rows;
 }

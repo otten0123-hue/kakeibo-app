@@ -540,3 +540,22 @@ button.acc-card > .ico { color: var(--muted); }
 .mails .kv { align-items: center; font-size: 13.5px; }
 details.srow > summary.addrow { display: flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 700; padding: 10px 0; cursor: pointer; list-style: none; }
 details.srow > summary.addrow::-webkit-details-marker { display: none; }
+
+/* ===== 画面案 第4版 ===== */
+.gl { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; margin-right: 6px; vertical-align: 1px; }
+.sub.lsub { display: block; font-size: 11px; margin: 0; font-weight: 400; }
+.tbl.lv3 .tr.lvnote { grid-template-columns: 1fr; }
+.kv.hk .sub { display: block; font-size: 11px; font-weight: 400; margin: 0; }
+.tbl.wk .tr { grid-template-columns: 1fr 5.4em 4.6em 5.4em; gap: 6px; align-items: center; }
+.tbl.wk .tr.on { background: #fff6dc; margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+.tbl.wk .wk-now { color: var(--accent); }
+.tbl.sy .tr { grid-template-columns: 1fr 5.8em 5.8em 5em; gap: 5px; align-items: center; font-size: 13.5px; }
+.tbl.sim .tr { grid-template-columns: 1fr 7.5em 7.5em; gap: 6px; align-items: center; font-size: 13.5px; }
+.tbl.sim .tr.th span, .tbl.sy .tr.th span, .tbl.ag .tr.th span, .tbl.wk .tr.th span { font-size: 11px; }
+.tbl.ag .tr { grid-template-columns: 3.4em 1fr 1fr 1.15fr; gap: 5px; align-items: center; font-size: 13px; }
+.tbl .tr.sum { font-weight: 700; }
+.sim-age { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font-size: 14px; }
+.sim-age input { width: 4.2em; text-align: right; font-size: 18px; font-weight: 700; }
+#s-sim-at .tr { grid-template-columns: 1fr auto; }
+#s-sim-at .tr.big-sum .num { font-size: 26px; }
+.h2sub { margin-top: 18px; }

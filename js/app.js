@@ -1,10 +1,10 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=32';
-import * as D from './drive.js?v=32';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=32';
-import * as P from './payslip.js?v=32';
+import * as C from './calc.js?v=33';
+import * as D from './drive.js?v=33';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills } from './store.js?v=33';
+import * as P from './payslip.js?v=33';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -266,12 +266,12 @@ function renderLiving() {
   if (legacy) renderLegacyItems(m);
   else renderLivingMonth(m);
   renderHeld();
+  if (legacy) $('lv-weeks-card').hidden = true;
   renderOutlook(cur);
-  renderRecords(m);
 }
 
 // 生活費枠に出す項目: 自分で足したもの・基本の額があるもの（猫様の生活費・食費・タバコ）・見立てを自分で入れたもの。外した月は出さない
-const inFrame = (x, m) => x.group !== 'fixed' && !C.isHidden(state.settings, x.key, m) && (x.custom || ['month', 'routine', 'default'].includes(x.source));
+const inFrame = (x, m) => x.group !== 'fixed' && x.group !== 'cash' && !C.isHidden(state.settings, x.key, m) && (x.custom || ['month', 'routine', 'default'].includes(x.source));
 const frameSub = (it, m) => {
   if (it.custom) return it.to ? '今月だけ' : '毎月';
   if (it.source === 'month') return '今月だけの額';
@@ -316,59 +316,105 @@ function renderLivingMonth(m) {
     const r = result[it.key] || 0;
     return { it, used: r, amount: Math.max(r, it.amount || 0), recorded: r > 0 && r >= (it.amount || 0) };
   });
+  // (D) 現金枠: 使ったときに都度追加した項目
+  const cashRows = items.filter((x) => x.group === 'cash' && !C.isHidden(s, x.key, m)).map((it) => {
+    const r = result[it.key] || 0;
+    return { it, used: r, amount: Math.max(r, it.amount || 0) };
+  });
   // どの項目にも入らない生活費の記録
-  const known = new Set([...fixedRows, ...frameRows].flatMap((x) => x.it.cats));
+  const known = new Set([...fixedRows, ...frameRows, ...cashRows].flatMap((x) => x.it.cats));
   const livingCats = new Set(((s.categories || []).filter((c) => c.group === 'living')).map((c) => c.name));
   const otherRec = Object.entries(sumL.byCat || {}).filter(([c, v]) => livingCats.has(c) && !known.has(c) && v > 0).reduce((t, [, v]) => t + v, 0);
 
   // 貯金（給料から口座へ分ける額）
   const sv = C.savingsOut({ settings: s, plans: state.plans }, m, planDeposit);
   const save = sv.reduce((t, x) => t + x.amount, 0);
-  const outTotal = save + fixedRows.reduce((t, r) => t + (r.v.amount || 0), 0) + frameRows.reduce((t, f) => t + f.amount, 0) + otherRec;
+  const sumB = fixedRows.reduce((t, r) => t + (r.v.amount || 0), 0);
+  const sumC = frameRows.reduce((t, f) => t + f.amount, 0) + otherRec;
+  const sumD = cashRows.reduce((t, f) => t + f.amount, 0);
+  const outTotal = save + sumB + sumC + sumD;
+  const frameBlue = frameRows.some((f) => !f.recorded);
   const unsettled = C.unsettledTotal(fixedRows.map((r) => r.v));
   const inc = cache.months.find((x) => x.month === m);
   const net = inc && inc.net != null ? inc.net : null;
   const left = net == null ? null : net - outTotal;
   const end = periodText(m).split('〜')[1];
   liveMonth = { month: m, net, outTotal, left };
+  const badge = (l) => h('span', { class: 'gl' }, l);
+  const hk = (l, name, v, vcls = '') => h('div', { class: 'kv hk' }, h('span', {}, badge(l), name), h('span', { class: `num ${vcls}` }, C.yen(v)));
   fill($('lv-hero'),
     kv('今月の手取', net == null ? '—' : C.yen(net), 'hk', inc && inc.kind === 'planned' ? 'fc' : ''),
-    kv('出ていくお金（下の合計）', C.yen(outTotal), 'hk'),
+    hk('A', '貯金', save),
+    hk('B', '必ず払うもの', sumB, fixedRows.some((r) => r.v.blue) ? 'fc' : ''),
+    hk('C', '生活費枠（PayPay）', sumC, frameBlue ? 'fc' : ''),
+    hk('D', '現金枠', sumD),
     kv(m === thisMonth() ? `未精算（今日〜${end}に払う分）` : '未精算（まだ払っていない分）', C.yen(unsettled), 'hk', unsettled ? 'ng' : ''),
-    h('div', { class: 'kv hk last' }, h('span', {}, '最終的に残る見込み'), h('span', { class: `num ${left != null && left < 0 ? 'ng' : ''}` }, left == null ? '—' : signed(left).replace('+', ''))));
+    h('div', { class: 'kv hk last' }, h('span', {}, '最終的に残る見込み', h('span', { class: 'sub' }, '手取 −（A＋B＋C＋D）')), h('span', { class: `num ${left != null && left < 0 ? 'ng' : ''}` }, left == null ? '—' : signed(left).replace('+', ''))));
 
-  // 1枚の表（項目｜日付｜状態｜金額）。貯金 → 必ず払うもの（支払日の順）→ 生活費枠
+  // 1枚の表（項目｜日付｜状態｜金額）。(A) 貯金 → (B) 必ず払うもの（支払日の順）→ (C) 生活費枠（PayPay）→ (D) 現金枠
   const paid = new Map(state.ledger.filter((e) => e.type === 'deposit' && (e.status || 'actual') === 'actual').map((e) => [`${e.account}|${e.forMonth}`, e]));
-  const line = (name, date, st, amt, blue, open) => h('div', open ? { class: 'tr lvr', role: 'button', tabindex: '0', onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter') open(); } } : { class: 'tr lvr' },
-    h('span', {}, name), h('span', { class: 'num dt' }, date), h('span', {}, st), h('span', { class: `num${blue ? ' fc' : ''}` }, amt));
-  const group = (name, add) => h('div', { class: 'tr lvg' }, h('span', {}, name),
+  const line = (name, date, st, amt, blue, open, sub = '') => h('div', open ? { class: 'tr lvr', role: 'button', tabindex: '0', onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter') open(); } } : { class: 'tr lvr' },
+    h('span', {}, name, sub ? h('span', { class: 'sub lsub' }, sub) : null), h('span', { class: 'num dt' }, date), h('span', {}, st), h('span', { class: `num${blue ? ' fc' : ''}` }, amt));
+  const group = (l, name, add) => h('div', { class: 'tr lvg' }, h('span', {}, badge(l), name),
     add ? h('button', { type: 'button', class: 'add', onclick: add }, icon('plus'), '追加') : h('span', {}));
   const rows = [h('div', { class: 'tr th lvr' }, h('span', {}, '項目'), h('span', { class: 'num dt' }, '日付'), h('span', {}, '状態'), h('span', { class: 'num' }, '金額'))];
-  if (sv.length) rows.push(group('貯金'));
+  rows.push(group('A', '貯金'));
   for (const x of sv) {
     const dep = paid.get(`${x.account}|${m}`);
     const tag = h('button', { type: 'button', class: `tg${dep ? ' ok' : ''}`, onclick: (ev) => { ev.stopPropagation(); toggleSecured(x, m, dep); } }, dep ? '確保済み' : '未確保');
     rows.push(line(x.account === 'aeon' ? '定期貯金（イオン）' : x.account === 'ufj' ? '積立貯金（UFJ）' : x.name, '', tag, C.yen(x.amount), false, () => openBank(x.account)));
   }
-  rows.push(group('必ず払うもの', () => openItem(null, m, 'fixed')));
+  rows.push(group('B', '必ず払うもの', () => openItem(null, m, 'fixed')));
   for (const r of fixedRows) {
     const note = [r.sub, r.due ? `支払日 ${dShort(r.due)}` : ''].filter(Boolean).join('・');
     rows.push(line(r.it.name, r.due ? dShort(r.due) : '', h('span', { class: `st ${r.v.cls}` }, r.v.label),
       r.v.amount == null ? '—' : C.yen(r.v.amount), r.v.blue, () => openItem(r.it, m, null, note ? `${note}。` : '')));
   }
-  rows.push(group('生活費枠', () => openItem(null, m, 'other')));
+  rows.push(group('C', '生活費枠（PayPay）', () => openItem(null, m, 'other')));
+  const weeks = C.weekBudgets(m, (frameRows.find((f) => f.it.key === 'living') || {}).amount || 0, startDay());
   for (const f of frameRows) {
+    const sub = f.it.key === 'living' && weeks.length ? `1週間 ${C.yen(weeks[0].budget)}` : f.it.key === 'tobacco' ? frameSub(f.it, m) : f.it.key === 'pocket' ? '外食など' : '';
     rows.push(line(f.it.name, '', h('span', {}), C.yen(f.amount), !f.recorded,
-      () => openItem(f.it, m, null, `${frameSub(f.it, m)}${f.used ? `・使った ${C.yen(f.used)}` : ''}。`)));
+      () => openItem(f.it, m, null, `${frameSub(f.it, m)}${f.used ? `・使った ${C.yen(f.used)}` : ''}。`), sub));
   }
   if (otherRec) rows.push(line('そのほかの記録', '', h('span', {}), C.yen(otherRec), false, null));
-  rows.push(h('div', { class: 'tr sum lvr' }, h('span', {}, '合計'), h('span', {}), h('span', {}), h('span', { class: 'num' }, C.yen(outTotal))));
+  rows.push(group('D', '現金枠', () => openItem(null, m, 'cash')));
+  for (const f of cashRows) rows.push(line(f.it.name, '', h('span', {}), C.yen(f.amount), false, () => openItem(f.it, m, null, '現金で払った分。')));
+  if (!cashRows.length) rows.push(h('div', { class: 'tr lvnote' }, h('span', { class: 'sub' }, '使ったときに「追加」（歯医者・病院など）')));
+  rows.push(h('div', { class: 'tr sum lvr' }, h('span', {}, '合計（A〜D）'), h('span', {}), h('span', {}), h('span', { class: 'num' }, C.yen(outTotal))));
   $('lv-table').replaceChildren(...rows);
+  renderWeeks(m, weeks, frameRows.find((f) => f.it.key === 'living'));
 
   // 締め作業のボタンと、保留にした持ち越し
   const cl = closeOf(m);
   $('lv-close').textContent = cl ? `締め作業（済み：${C.CLOSE_CHOICES[cl.choice]} ${C.yen(cl.carry)}）` : '締め作業';
   $('lv-close').classList.toggle('done', !!cl);
+}
+
+// 生活費（人＋猫）の週の予算（買い物の目安）。使った額は、その項目のカテゴリ（食費・猫）の記録から
+function renderWeeks(m, weeks, f) {
+  const card = $('lv-weeks-card');
+  card.hidden = !f || !weeks.length;
+  if (card.hidden) return;
+  const now = today();
+  const cats = new Set(f.it.cats);
+  const days = C.daysInAccountingMonth(m);
+  $('lv-weeks-title').textContent = `${f.it.name}の週の予算`;
+  $('lv-weeks-note').textContent = `${C.yen(f.amount)} ÷ ${days}日 × 7日 ＝ 1週間 ${C.yen(weeks[0].budget)}（買い物の目安）`;
+  const rows = [row('th', td('週'), tn('予算'), tn('使った'), tn('残り'))];
+  for (const w of weeks) {
+    const started = w.from <= now;
+    const cur = w.from <= now && now <= w.to;
+    const used = state.ledger.filter((e) => e.month === m && (e.status || 'actual') === 'actual' && e.type === 'expense' && cats.has(e.category) && e.date >= w.from && e.date <= w.to)
+      .reduce((t, e) => t - e.amount, 0);
+    const rest = w.budget - used;
+    rows.push(row(cur ? 'on' : '',
+      h('span', {}, h('b', {}, `${dShort(w.from)}〜${dShort(w.to)}`), cur ? h('span', { class: 'sub wk-now' }, '今週') : w.days < 7 ? h('span', { class: 'sub' }, `${w.days}日`) : null),
+      tn(C.yen(w.budget)),
+      tn(started || used ? C.yen(used) : '—', started || used ? '' : 'muted'),
+      tn(started || used ? signed(rest).replace('+', '') : '—', rest < 0 ? 'ng' : started || used ? '' : 'muted')));
+  }
+  $('lv-weeks').replaceChildren(...rows);
 }
 
 // 貯金の「未確保 ⇔ 確保済み」（確保済み＝その月の分を口座へ入れた記録）
@@ -516,33 +562,6 @@ function renderOutlook(cur) {
             tn(it.forecast == null ? '' : C.yen(it.forecast), it.over ? 'ng' : 'muted'))))))));
 }
 
-function renderRecords(m) {
-  const sav = C.savingAccountIds(state.settings);
-  const isPairIn = (e) => e.transferId && e.amount > 0 && state.ledger.some((x) => x.transferId === e.transferId && x !== e);
-  // 貯蓄口座の動き（入金済み・送金・利息など）は貯蓄の画面に出す
-  const list = state.ledger.filter((e) => e.month === m && !isPairIn(e) && e.type !== 'deposit' && !sav.includes(e.account))
-    .sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
-  $('lv-records-title').textContent = `記録（${list.length}件）`;
-  const ul = $('list');
-  if (!list.length) {
-    ul.replaceChildren(h('li', { class: 'empty muted' }, m < ledgerStart() ? 'Excelからの移行分のため明細なし' : 'なし'));
-    return;
-  }
-  ul.replaceChildren(...list.map((e) => {
-    let title = e.memo ? `${e.category}　${e.memo}` : e.category;
-    let sub = accountName(e.account);
-    if (e.type === 'transfer') {
-      const pair = state.ledger.find((x) => x.transferId === e.transferId && x !== e);
-      title = e.memo || '口座の移動';
-      sub = `${accountName(e.account)} → ${accountName(pair && pair.account)}`;
-    }
-    return h('li', { tabindex: '0', onclick: () => openEntry(e), onkeydown: (ev) => { if (ev.key === 'Enter') openEntry(e); } },
-      h('div', { class: 'date' }, `${Number(e.date.slice(5, 7))}/${Number(e.date.slice(8))}`),
-      h('div', { class: 'main' }, h('div', {}, title), h('div', { class: 'sub' }, sub)),
-      h('div', { class: `num ${e.type === 'expense' ? 'ng' : e.type === 'transfer' ? 'muted' : ''}` }, e.type === 'transfer' ? C.yen(Math.abs(e.amount)) : (e.amount > 0 ? '+' : '−') + C.yen(Math.abs(e.amount))));
-  }));
-}
-
 // ---------- 生活費の項目（見立ての変更・項目の追加・名前の変更） ----------
 const itemForm = { item: null, month: null, scope: 'once' };
 
@@ -558,14 +577,14 @@ function openItem(it, month, group = null, note = '') {
   itemForm.group = group || 'other';
   const adding = !it;
   const tobacco = it && it.key === 'tobacco';
-  $('i-title').textContent = adding ? `${itemForm.group === 'fixed' ? '必ず払うもの' : '生活費枠'}に追加（${monthLabel(month)}から）` : `${it.name}（${monthLabel(month)}）`;
+  $('i-title').textContent = adding ? (itemForm.group === 'cash' ? `現金枠に追加（${monthLabel(month)}）` : `${itemForm.group === 'fixed' ? '必ず払うもの' : '生活費枠'}に追加（${monthLabel(month)}から）`) : `${it.name}（${monthLabel(month)}）`;
   $('i-name-row').hidden = !(adding || it.renamable);
   $('i-name').value = adding ? '' : it.name;
   $('i-amount-row').hidden = tobacco;
   $('i-amount').value = adding || it.amount == null ? '' : String(it.amount);
   $('i-price-row').hidden = !tobacco;
   $('i-packs-row').hidden = !tobacco;
-  $('i-scope').hidden = tobacco;
+  $('i-scope').hidden = tobacco || (adding && itemForm.group === 'cash') || (it && it.group === 'cash');
   setScope('once');
   $('i-error').textContent = '';
   const info = note ? [note] : [];
@@ -798,7 +817,7 @@ async function saveItem(ev) {
       if (!name) return err('項目名を入れてください');
       if (s.categories.some((c) => c.name === name && !c.hidden && c.group !== 'living')) return err('同じ名前の項目がほかの種類にあります');
       key = 'c' + Date.now().toString(36);
-      lv.custom.push({ key, name, cats: [name], from: m, to: itemForm.scope === 'once' ? m : null, ...(itemForm.group === 'fixed' ? { group: 'fixed' } : {}) });
+      lv.custom.push({ key, name, cats: [name], from: m, to: itemForm.scope === 'once' ? m : null, ...(['fixed', 'cash'].includes(itemForm.group) ? { group: itemForm.group } : {}) });
       ensureCategory(s, name);
     } else if (it.renamable && name && name !== it.name) {
       // 名前を変える。前の名前の記録も数えるように、カテゴリは足していく
@@ -1137,8 +1156,33 @@ function renderSaving() {
   $('sv-line').innerHTML = `<svg viewBox="0 0 ${W} ${H + 20}" width="100%" aria-hidden="true">${svg}</svg>`;
   fill($('sv-line-legend'), h('span', {}, h('i', { style: 'background:#1c1f1d' }), '実績'), h('span', {}, h('i', { class: 'dash' }), `予定（月${C.yen(nextMonthly)}で）`));
 
+  renderSavingYear();
   if (ui.view === 'history') renderHistory();
   if (ui.view === 'bank') renderBank();
+}
+
+// 今年の貯金: 口座ごとに見込みと実績（年を切り替えてさかのぼれる）
+function renderSavingYear() {
+  const y = svUi.syYear || thisMonth().slice(0, 4);
+  svUi.syYear = y;
+  const cur = thisMonth().slice(0, 4);
+  $('sv-year-title').textContent = y === cur ? '今年の貯金' : `${y}年の貯金`;
+  $('sy-year').textContent = `${y}年`;
+  $('sy-prev').disabled = y <= firstDataMonth().slice(0, 4);
+  $('sy-next').disabled = y >= String(Number(cur) + 2);
+  const r = C.yearSavingByAccount({ settings: state.settings, legacy: state.legacy, ledger: state.ledger }, y, planDeposit);
+  const ids = C.ROUTINE_ACCOUNTS.map((x) => x.account);
+  const tot = { plan: 0, actual: 0 };
+  const out = [row('th', td(''), tn('見込み'), tn('実績'), tn('あと'))];
+  for (const id of ids) {
+    const o = r[id];
+    tot.plan += o.plan;
+    tot.actual += o.actual;
+    const name = C.ROUTINE_ACCOUNTS.find((x) => x.account === id).name;
+    out.push(row('', h('span', {}, h('b', {}, brandOf(id).short), h('span', { class: 'sub lsub' }, name)), tn(C.yen(o.plan), 'fc'), tn(C.yen(o.actual)), tn(C.yen(o.plan - o.actual), o.plan - o.actual < 0 ? 'ng' : 'fc')));
+  }
+  out.push(row('sum', td('合計'), tn(C.yen(tot.plan), 'fc'), tn(C.yen(tot.actual)), tn(C.yen(tot.plan - tot.actual), tot.plan - tot.actual < 0 ? 'ng' : 'fc')));
+  $('sv-year').replaceChildren(...out);
 }
 
 // 口座の下の1行（例: 定期貯金 月110,000・6・12月は＋200,000／元本：イオンから150万・UFJから100万）
@@ -1158,7 +1202,7 @@ function accSub(id, month) {
 }
 
 // ---------- 資産の推移（月末の残高を口座ごとに） ----------
-const svUi = { hsYear: null, bank: null, bkMode: 'month', bkMonth: null, bkYear: null };
+const svUi = { syYear: null, hsYear: null, bank: null, bkMode: 'month', bkMonth: null, bkYear: null };
 const endBal = (m) => C.balancesAtMonthEnd(cache.ctx, m);
 function firstDataMonth() {
   const lm = (state.legacy && state.legacy.months) || [];
@@ -2017,9 +2061,9 @@ function baseRows() {
   return [
     { key: 'aeon', name: '定期貯金（イオン）', sub: `毎月＋賞与の月（${bx.months.join('・')}月）`, value: C.routineAmount(s, 'aeon', m, planDeposit) || 0, bonus: bx.amount },
     { key: 'ufj', name: '積立貯金（UFJ）', sub: '毎月', value: C.routineAmount(s, 'ufj', m, planDeposit) || 0 },
-    { key: 'cat', name: name('cat'), sub: '毎月', value: frame('cat') },
-    { key: 'food', name: name('food'), sub: '毎月', value: frame('food') },
+    { key: 'living', name: name('living') || '生活費（人＋猫）', sub: '毎月（週の予算はこの額から）', value: frame('living') },
     { key: 'tobacco', name: 'タバコ', sub: `1箱×日数（${startDay()}日〜翌${startDay() - 1}日）`, value: C.tobaccoPrice(s, m) || 520, unit: '円' },
+    { key: 'pocket', name: name('pocket') || '平日のお小遣い', sub: '毎月（外食など）', value: frame('pocket') },
   ];
 }
 function renderBase() {
@@ -2066,17 +2110,86 @@ async function saveBase(key, amount, bonus) {
   }
 }
 
-// ---------- 貯金・積立の目標（今のペース） ----------
+// ---------- 貯金・積立のシミュレーション（今のペース、口座ごと） ----------
+const simUi = { age: null };
+function birthDate() { return (state.settings.savings && state.settings.savings.birthDate) || ''; }
+function ageAt(birth, y, mo = 12, d = 31) {
+  const [by, bm, bd] = birth.split('-').map(Number);
+  return y - by - (mo < bm || (mo === bm && d < bd) ? 1 : 0);
+}
 function renderTargets() {
   const s = state.settings;
   const m = thisMonth();
-  const rows = C.savingTargets({ settings: s, legacy: state.legacy }, m, cache.sb.bookTotal, 5, planDeposit);
-  fill($('s-target'), row('th', td('年'), tn('1年で貯める'), tn('年末の資産')),
-    rows.map((r) => row('', td(`${r.year}年`), tn(C.yen(r.saving)), tn(C.yen(r.end)))));
+  const birth = birthDate();
+  const td0 = today();
+  const nowAge = birth ? ageAt(birth, Number(td0.slice(0, 4)), Number(td0.slice(5, 7)), Number(td0.slice(8))) : null;
+  $('s-birth-view').textContent = birth ? `${birth.replace(/-0?/g, '/')}（今 ${nowAge}歳）` : '未設定';
+  $('s-birth').value = birth;
+  // 今の残高（今月の貯金で、まだ入れていない分も含む）
+  const book = cache.sb.book || {};
+  const ids = C.ROUTINE_ACCOUNTS.map((x) => x.account);
+  const others = Object.keys(book).filter((id) => !ids.includes(id) && book[id]);
+  const start = {};
+  for (const id of [...ids, ...others]) start[id] = book[id] || 0;
+  const y0 = Number(m.slice(0, 4));
+  const maxAge = Math.max(65, (simUi.age || 0));
+  const toYear = birth ? Number(birth.slice(0, 4)) + maxAge : y0 + 30;
+  const rows = C.simulateAccounts({ settings: s }, m, start, toYear, planDeposit);
+  const nx = rows.find((r) => r.year === String(y0 + 1)) || rows[0];
+  const later = rows.find((r) => r.year === String(y0 + 3)) || nx;
+  // 今の表（口座｜今｜1年で貯める）
+  const per = (id) => {
+    const vals = rows.filter((r) => Number(r.year) > y0).slice(0, 3).map((r) => [r.year, r.saving[id]]);
+    const steady = later.saving[id];
+    const diff = vals.filter(([, v]) => v !== steady);
+    return { steady, note: diff.map(([yy, v]) => `${yy}年 ${C.yen(v)}`).join('・') };
+  };
+  const nameOf = (id) => (C.ROUTINE_ACCOUNTS.find((x) => x.account === id) || {}).name;
+  const out = [row('th', td(''), tn('今（今月の貯金を含む）'), tn('1年で貯める'))];
+  let steadyTotal = 0;
+  for (const id of ids) {
+    const p = per(id);
+    steadyTotal += p.steady;
+    out.push(row('', h('span', {}, h('b', {}, brandOf(id).short), h('span', { class: 'sub lsub' }, nameOf(id))), tn(C.yen(start[id])),
+      h('span', { class: 'num' }, C.yen(p.steady), p.note ? h('span', { class: 'sub lsub' }, p.note) : null)));
+  }
+  for (const id of others) out.push(row('', h('span', {}, h('b', {}, brandOf(id).short), h('span', { class: 'sub lsub' }, 'そのまま')), tn(C.yen(start[id])), tn('—', 'muted')));
+  out.push(row('sum', td('総合計'), tn(C.yen(Object.values(start).reduce((t, v) => t + v, 0))), tn(C.yen(steadyTotal))));
+  $('s-sim-now').replaceChildren(...out);
+  // 年齢を入れたとき
+  const age = simUi.age || 60;
+  $('s-age').value = String(age);
+  const ay = birth ? Number(birth.slice(0, 4)) + age : null;
+  const at = ay && rows.find((r) => r.year === String(ay));
+  $('s-age-when').textContent = birth ? `歳のとき（${ay}年末）` : '歳のとき（生年月日を入れてください）';
+  if (!at) {
+    $('s-sim-at').replaceChildren(h('p', { class: 'sub' }, birth && ay < y0 ? 'もう過ぎた年齢です' : ''));
+  } else {
+    $('s-sim-at').replaceChildren(
+      ...[...ids, ...others].map((id) => row('', td(brandOf(id).short), tn(C.yen(at.balance[id]), 'fc'))),
+      row('sum big-sum', td('総合計'), tn(C.yen(at.total), 'fc')));
+  }
   const man = (v) => (v % 10000 === 0 ? `${v / 10000}万` : C.yen(v));
   const bx = (s.savings && s.savings.bonusExtra) || C.BONUS_EXTRA;
-  const nx = C.addMonths(m, 1);
-  $('s-target-note').textContent = `月々の額（イオン${man(C.routineAmount(s, 'aeon', nx, planDeposit) || 0)}・UFJ${man(C.routineAmount(s, 'ufj', nx, planDeposit) || 0)}・賞与の月${man(bx.amount)}）だけで計算。取り崩しと運用の増減は入れない`;
+  $('s-target-note').textContent = `今の残高に、口座ごとの年の貯金額（Excelの予定がある月はその額、そのあとは月々の額＋賞与の月${bx.months.join('・')}月の${man(bx.amount)}）を足していく。取り崩し・運用の増減は入れない`;
+  // 年齢ごと（40歳から5歳きざみ）
+  const ages = [];
+  if (birth) for (let a = Math.ceil((nowAge + 1) / 5) * 5; a <= 65; a += 5) ages.push(a);
+  fill($('s-target'), row('th', td('年齢'), tn(brandOf('aeon').short), tn(brandOf('ufj').short), tn('総合計')),
+    ages.map((a) => rows.find((r) => r.year === String(Number(birth.slice(0, 4)) + a))).filter(Boolean).map((r) => row('',
+      h('span', {}, `${Number(r.year) - Number(birth.slice(0, 4))}歳`, h('span', { class: 'sub lsub' }, `${r.year}年`)),
+      tn(C.yen(r.balance.aeon || 0), 'fc'), tn(C.yen(r.balance.ufj || 0), 'fc'), h('span', { class: 'num fc' }, h('b', {}, C.yen(r.total))))));
+}
+async function saveBirth() {
+  const v = $('s-birth').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { $('s-msg').textContent = '生年月日を入れてください'; return; }
+  const s = clone(state.settings);
+  s.savings = { ...(s.savings || {}), birthDate: v };
+  try {
+    await saveSettingsAndRender(s, $('s-msg'));
+  } catch (e) {
+    $('s-msg').textContent = e.message;
+  }
 }
 
 function renderCats() {
@@ -2147,7 +2260,6 @@ function bind() {
   // 生活費の画面の＋は「項目を追加」。ほかの画面は記録
   $('fab').addEventListener('click', () => (ui.view === 'living' ? openItem(null, ui.lvMonth < ledgerStart() ? thisMonth() : ui.lvMonth) : openEntry(null)));
   for (const b of document.querySelectorAll('[data-goto]')) b.addEventListener('click', () => setView(b.dataset.goto));
-  $('lv-record-add').addEventListener('click', () => openEntry(null));
   $('i-pay-save').addEventListener('click', saveItemPay);
   $('i-shot-btn').addEventListener('click', () => $('i-shot-file').click());
   $('i-shot-file').addEventListener('change', (ev) => readShots(ev.target.files));
@@ -2162,6 +2274,8 @@ function bind() {
   $('c-undo').addEventListener('click', undoClose);
   $('c-cancel').addEventListener('click', () => $('close-dialog').close());
   $('sv-hero').addEventListener('click', openHistory);
+  $('sy-prev').addEventListener('click', () => { svUi.syYear = String(Number(svUi.syYear) - 1); renderSavingYear(); });
+  $('sy-next').addEventListener('click', () => { svUi.syYear = String(Number(svUi.syYear) + 1); renderSavingYear(); });
   $('hs-prev').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) - 1); renderHistory(); });
   $('hs-next').addEventListener('click', () => { svUi.hsYear = String(Number(svUi.hsYear) + 1); renderHistory(); });
   $('bk-prev').addEventListener('click', () => bankStep(-1));
@@ -2206,6 +2320,8 @@ function bind() {
 
   // 設定
   $('s-mail-add').addEventListener('click', addMail);
+  $('s-birth-save').addEventListener('click', saveBirth);
+  $('s-age').addEventListener('change', () => { const a = Math.round(parseYen($('s-age').value)); if (a > 0 && a < 120) simUi.age = a; renderTargets(); });
   $('s-slip-files').addEventListener('change', importPickedSlips);
   $('s-slip-forget').addEventListener('click', () => { localStorage.removeItem(PW_KEY); renderSettings(); });
   $('sl-close').addEventListener('click', () => $('slip-dialog').close());

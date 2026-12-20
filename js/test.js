@@ -1,6 +1,6 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=32';
-import * as PS from './payslip.js?v=32';
+import * as C from './calc.js?v=33';
+import * as PS from './payslip.js?v=33';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -52,8 +52,8 @@ function unitTests() {
     eq("UFJは賞与の月も3.5万", C.depositAmount({ savings: {} }, "ufj", "2026-12", fb), 35000);
     eq("この月だけの額を入れた月はその額", C.depositAmount({ savings: { months: { "2026-12": { aeon: 150000 } } } }, "aeon", "2026-12", fb), 150000);
     eq("タバコの初期値＝520円×31日（12/15〜1/14）", C.frameDefault("tobacco", {}, "2026-12"), 16120);
-    eq("猫様の生活費の初期値", C.frameDefault("cat", {}, "2026-12"), 30000);
-    eq("食費の初期値", C.frameDefault("food", {}, "2026-12"), 25000);
+    eq("生活費（人＋猫）の初期値", C.frameDefault("living", {}, "2026-12"), 55000);
+    eq("平日のお小遣いの初期値", C.frameDefault("pocket", {}, "2026-12"), 24000);
     eq("今月だけ外した項目", [C.isHidden({ living: { hidden: { food: [{ from: "2026-12", to: "2026-12" }] } } }, "food", "2026-12"), C.isHidden({ living: { hidden: { food: [{ from: "2026-12", to: "2026-12" }] } } }, "food", "2027-01")], [true, false]);
     const lp = C.livingPlan({ settings: { ledgerStartMonth: "2026-12", tobacco: { prices: [{ from: "2026-12", price: 520 }], packsPerDay: 1 } }, plans: { months: [] }, history: [] }, "2026-12");
     eq("スクショ: 請求金額の行", C.parseUtilityBill("東邦ガス\nご請求金額\n１２，３４５円\nご使用量 345kWh\n電気料金"), { amount: 12345, how: "label", kind: "elec" });
@@ -63,7 +63,7 @@ function unitTests() {
     eq("外した項目を戻す（12月だけ外した→12月から戻す）", C.unhide([{ from: "2026-12", to: "2026-12" }], "2026-12"), []);
     eq("外した項目を戻す（10月からずっと外した→12月から戻す）", C.unhide([{ from: "2026-10", to: null }], "2026-12"), [{ from: "2026-10", to: "2026-11" }]);
     eq("Excelの暫定予算 16000+24000+2000+25000: 4つ目が猫", C.splitBudget({ total: 67000, parts: [16000, 24000, 2000, 25000] }, "2026-11", {}), { "タバコ": 16000, "小遣い": 24000, "猫": 25000, "食費": 2000 });
-    eq("生活費枠の初期値が見立てになる", ["cat", "food", "tobacco"].map((k) => lp.find((x) => x.key === k).amount), [30000, 25000, 16120]);
+    eq("生活費枠の初期値が見立てになる", ["living", "tobacco", "pocket"].map((k) => lp.find((x) => x.key === k).amount), [55000, 16120, 24000]);
   }
   {
     const d = C.slipDeductions([
@@ -377,6 +377,30 @@ function unitTests() {
 
   // 締め作業の保留
   eq('保留の持ち越しだけ出す', JSON.stringify(C.heldCarries({ living: { closes: { '2026-12': { carry: 184044, choice: 'hold' }, '2026-11': { carry: 1, choice: 'ufj' } } } })), JSON.stringify([{ month: '2026-12', carry: 184044 }]));
+  }
+  // 画面案 第4版
+  {
+    const wk = C.weekBudgets('2026-12', 55000, 15);
+    eq('週の予算: 31日を5つに区切る', wk.length, 5);
+    eq('週の予算: 1週間 12,419', wk[0].budget, 12419);
+    eq('週の予算: 最後は1/12〜1/14の3日', `${wk[4].from}|${wk[4].to}|${wk[4].days}`, '2027-01-12|2027-01-14|3');
+    eq('週の予算: 合計がちょうど月の額', wk.reduce((t, w) => t + w.budget, 0), 55000);
+    const S4 = { ledgerStartMonth: '2026-12' };
+    const d12 = C.livingItemDefs(S4, '2026-12').filter((x) => x.group === 'budget');
+    eq('12月から: 生活費（人＋猫）・タバコ・平日のお小遣い', d12.map((x) => x.name).join('・'), '生活費（人＋猫）・タバコ・平日のお小遣い');
+    eq('生活費（人＋猫）は猫と食費の記録を数える', d12[0].cats.join('・'), '猫・食費');
+    eq('11月まで（Excel）は今までの項目のまま', C.livingItemDefs(S4, '2026-11').filter((x) => x.group === 'budget').map((x) => x.key).join(','), 'cat,food,tobacco,pocket');
+    eq('現金枠に足した項目', C.livingItemDefs({ ...S4, living: { custom: [{ key: 'c1', name: '歯医者', from: '2026-12', to: '2026-12', group: 'cash' }] } }, '2026-12').find((x) => x.key === 'c1').group, 'cash');
+    const lg4 = { months: [{ month: '2026-01', aeon: { deposit: 110000 }, ufj: { deposit: 35000 } }] };
+    const led4 = [{ type: 'deposit', account: 'aeon', forMonth: '2026-12', amount: 310000 }];
+    const ys = C.yearSavingByAccount({ settings: S4, legacy: lg4, ledger: led4 }, 2026, (a) => (a === 'aeon' ? 110000 : 35000));
+    eq('年の貯金: イオン 見込み（1月 Excel 11万＋12月 11万＋20万）', ys.aeon.plan, 110000 + 310000);
+    eq('年の貯金: イオン 実績（1月 Excel＋12月の確保済み）', ys.aeon.actual, 110000 + 310000);
+    eq('年の貯金: UFJ 12月は未確保', ys.ufj.actual, 35000);
+    const sim = C.simulateAccounts({ settings: S4 }, '2026-12', { aeon: 100, ufj: 10, rakuten: 5 }, 2027, (a) => (a === 'aeon' ? 110000 : 35000));
+    eq('シミュレーション: 今年は今の残高のまま', sim[0].total, 115);
+    eq('シミュレーション: 翌年 イオン＝12か月＋賞与2回', sim[1].balance.aeon, 100 + 110000 * 12 + 400000);
+    eq('シミュレーション: 楽天はそのまま', sim[1].balance.rakuten, 5);
   }
 }
 

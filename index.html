@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="style.css?v=33">
   <title>家計簿</title>
 </head>
 <body>
@@ -118,16 +118,17 @@
           <div id="lv-table" class="tbl lv3"></div>
           <p class="sub lv-legend">金額：<span class="fc">青＝未定</span>／黒＝確定　状態：今日より前は「支払済」、今日からは「支払予定」</p>
         </section>
+        <section class="card" id="lv-weeks-card" hidden>
+          <h2 id="lv-weeks-title"></h2>
+          <p class="sub" id="lv-weeks-note"></p>
+          <div id="lv-weeks" class="tbl wk"></div>
+          <p class="sub">使った額は、この項目の記録（PayPayで払った分）から。予算より多く使った週は赤</p>
+        </section>
         <button type="button" id="lv-close" class="full close-btn">締め作業</button>
         <section class="card" id="lv-legacy-card" hidden>
           <h2>生活費（Excelの記録）</h2>
           <div id="lv-items" class="tbl c2"></div>
         </section>
-        <details class="card fold">
-          <summary><h2 id="lv-records-title">記録</h2></summary>
-          <button type="button" class="add" id="lv-record-add"><span data-icon="plus"></span>記録する</button>
-          <ul id="list" class="entries"></ul>
-        </details>
         <details class="card fold" id="lv-outlook-wrap">
           <summary><h2>今後12か月の見立て</h2></summary>
           <div id="lv-outlook" class="tbl c3"></div>
@@ -147,6 +148,18 @@
             <span class="sub">押すと、月ごとの資産の推移</span>
           </button>
         </div>
+        <section class="card" id="sv-year-card">
+          <div class="card-head">
+            <h2 id="sv-year-title">今年の貯金</h2>
+            <div class="yearnav">
+              <button type="button" class="icon" id="sy-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
+              <b id="sy-year"></b>
+              <button type="button" class="icon" id="sy-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
+            </div>
+          </div>
+          <div id="sv-year" class="tbl sy"></div>
+          <p class="sub">見込み＝その年に入れる予定の額（Excelの頃の月はExcelの列、そのあとは月々の額＋賞与の月）。実績＝実際に口座へ入れた額（確保済み）</p>
+        </section>
         <div id="sv-accounts"></div>
         <p class="sub hint">銀行を押すと、その口座の入金・出金の画面</p>
         <section class="card">
@@ -240,9 +253,21 @@
           <div id="s-base"></div>
         </section>
         <section class="card">
-          <h2>貯金・積立の目標（今のペース）</h2>
-          <div id="s-target" class="tbl c3"></div>
+          <h2>貯金・積立のシミュレーション（今のペース）</h2>
+          <details class="srow" id="s-birth-row">
+            <summary><span class="sl"><b>生年月日</b></span><span class="sv" id="s-birth-view"></span></summary>
+            <div class="sbody">
+              <div class="tbl form"><label class="tr"><span>生年月日</span><input type="date" id="s-birth"></label></div>
+              <button type="button" class="secondary full" id="s-birth-save">保存</button>
+            </div>
+          </details>
+          <div id="s-sim-now" class="tbl sim"></div>
+          <div class="sim-age"><b>年齢</b><input type="text" inputmode="numeric" id="s-age" aria-label="年齢"><span id="s-age-when"></span></div>
+          <div id="s-sim-at" class="tbl"></div>
           <p class="sub" id="s-target-note"></p>
+          <h2 class="h2sub">年齢ごと</h2>
+          <div id="s-target" class="tbl ag"></div>
+          <p class="sub">総合計は楽天証券など月々の貯金がない口座の今の残高を含む</p>
         </section>
         <section class="card">
           <h2>そのほか</h2>
@@ -432,6 +457,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=32"></script>
+  <script type="module" src="js/app.js?v=33"></script>
 </body>
 </html>
