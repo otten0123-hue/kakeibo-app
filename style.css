@@ -522,8 +522,9 @@ button.card.hero.tap:active { background: var(--sel); }
 button.acc-card { grid-template-columns: auto 1fr auto auto; }
 button.acc-card > .ico { color: var(--muted); }
 .hint { margin: 2px 4px 8px; }
-.tbl.hs .tr { grid-template-columns: 3.4em repeat(var(--cols, 3), 1fr) 1.15fr; gap: 4px; font-size: 12px; align-items: center; }
-.tbl.hs .tr .num b { display: block; }
+.tbl.hs > .tr, .tbl.hs > details > summary.tr { grid-template-columns: 3.2em repeat(var(--cols, 3), minmax(0, 1fr)) minmax(0, 1.15fr); gap: 4px; font-size: 12px; align-items: center; }
+.tbl.hs > .tr .num b, .tbl.hs summary .num b { display: block; }
+#sv-hero .big { text-align: left; }
 .tbl.hs .dd { display: block; font-size: 11px; }
 .tbl.hs details.hsr > summary { list-style: none; cursor: pointer; }
 .tbl.hs details.hsr > summary::-webkit-details-marker { display: none; }
