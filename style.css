@@ -629,3 +629,13 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
 .ay-tot { display: flex; justify-content: space-between; padding: 7px 8px; font-size: 13px; }
 .ay-tot.base { background: #eee; border-radius: 6px; margin-top: 6px; }
 .ay-tot.all { background: var(--accent); color: #fff; font-weight: 700; border-radius: 6px; }
+/* 口座のページ（UFJ） */
+.ac-r { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 3px 0; }
+.ac-r .num { white-space: nowrap; }
+.ac-r .ed { cursor: pointer; text-decoration: underline dotted #bbb; text-underline-offset: 3px; }
+.ac-r.big { font-size: 17px; font-weight: 700; }
+.ac-r.ac-mh { font-weight: 700; font-size: 15px; }
+.ac-r.ac-in { padding-left: 24px; }
+#ac-months .ay-m:first-child { border-top: none; }
+.ac-ex { color: #1a7f37; }
+.ac-plan { color: var(--blue); }

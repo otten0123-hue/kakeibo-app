@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=49">
+  <link rel="stylesheet" href="style.css?v=50">
   <title>家計簿</title>
 </head>
 <body>
@@ -216,6 +216,28 @@
         <p class="sub hint">「送金」で楽天証券へ移すと、楽天証券の額にも足す</p>
       </section>
 
+      <!-- 貯蓄 → UFJのページ（年間目標と、月ごとの出し入れ） -->
+      <section id="view-acct" class="view" hidden>
+        <div class="top">
+          <div class="topnav"><button type="button" class="back" data-back="saving"><span data-icon="chevron-left"></span>貯蓄へ戻る</button><span class="sp"></span>
+            <div class="yearnav">
+              <button type="button" class="icon" id="ac-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
+              <b id="ac-year"></b>
+              <button type="button" class="icon" id="ac-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
+            </div>
+          </div>
+        </div>
+        <section class="card">
+          <h2 id="ac-title"></h2>
+          <div id="ac-goal"></div>
+        </section>
+        <section class="card">
+          <div id="ac-months"></div>
+        </section>
+        <p class="sub hint">黒・赤＝含める　<span class="ac-ex">緑＝含めない（今年の貯金に数えない）</span>　<span class="ac-plan">青＝見込み</span></p>
+        <button type="button" id="ac-add" class="secondary full"><span data-icon="plus"></span>入金・出金を入れる</button>
+      </section>
+
       <!-- 設定 -->
       <section id="view-settings" class="view" hidden>
         <div class="top">
@@ -396,6 +418,10 @@
         <label class="tr"><span>金額</span><input id="fx-amount" type="text" inputmode="numeric" autocomplete="off"></label>
       </div>
       <p class="sub">マイナスは −100,000 のように先頭に −</p>
+      <div id="fx-goal-row" hidden>
+        <p class="sub">年間目標に</p>
+        <div class="seg wide" id="fx-goal"><button type="button" data-ex="">含める</button><button type="button" data-ex="1">含めない</button></div>
+      </div>
       <p id="fx-error" class="error small"></p>
       <div class="dialog-actions"><button type="submit" id="fx-save">保存</button></div>
     </form>
@@ -498,6 +524,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=49"></script>
+  <script type="module" src="js/app.js?v=50"></script>
 </body>
 </html>

@@ -1445,3 +1445,70 @@ export function aeonYear({ months, legacy, ledger, moves, settings }, year) {
   const toRakuten = sum(toRakutenMoves.map((m) => m.amount));
   return { year: Number(year), rows, yearSaving, toRakuten, toRakutenMoves, total: yearSaving + toRakuten };
 }
+
+// 口座のページの1年分（UFJ）: 1月〜12月の口座残高と出し入れ、年間目標、今年の貯金
+//   年間目標＝その年の各月に決めた定期貯金の合計
+//   今年の貯金＝定期貯金＋臨時の出し入れ。楽天証券へ移した分と「含めない」（exclude）は数えない
+//   cur（今月）までは確定、来月から先は見込み（予定どおりの定期貯金）
+export function accountYear({ months, legacy, ledger, settings, moves }, year, account, cur, fallback = null) {
+  const start = (settings && settings.ledgerStartMonth) || '9999-12';
+  const act = (ledger || []).filter((e) => (e.status || 'actual') === 'actual');
+  const done = new Set(act.filter((e) => e.type === 'deposit' && e.account === account).map((e) => e.forMonth));
+  const byMonth = new Map((months || []).map((s) => [s.month, s]));
+  const rows = [];
+  let bal = 0;
+  let carry = 0; // 今月までの、まだ口座に入れていない定期貯金（見込みの残高には足す）
+  const first = months && months.length ? months[0].month : `${year}-01`;
+  const from = first < `${year}-01` ? first : `${year}-01`;
+  for (let m = from; m <= `${year}-12`; m = addMonths(m, 1)) {
+    const s = byMonth.get(m);
+    const lines = [];
+    const dep = m >= start && !done.has(m) ? depositAmount(settings, account, m, fallback) || 0 : 0;
+    const depLine = { month: m, account, label: '定期貯金', amount: dep, dep: true, plan: true };
+    if (m <= cur) {
+      if (s && s.kind !== 'planned') bal += s.flow[account] || 0;
+      if (m < start) {
+        const rec = ((legacy && legacy.months) || []).find((x) => x.month === m);
+        const a = (rec && rec[account]) || {};
+        const sent = (moves || []).filter((x) => x.month === m && x.from === account && x.to === 'rakuten').map((x) => -x.amount);
+        if (a.deposit) lines.push({ src: 'legacy', account, month: m, idx: 'deposit', label: '定期貯金', amount: a.deposit, dep: true });
+        (a.items || []).forEach((it, i) => {
+          const k = sent.indexOf(it.amount);
+          if (k >= 0) sent.splice(k, 1);
+          const toRakuten = it.amount < 0 && (k >= 0 || /楽天証券/.test(it.memo || ''));
+          lines.push({ src: 'legacy', account, month: m, idx: i, label: it.memo || '', amount: it.amount, toRakuten, exclude: toRakuten || !!it.exclude, canExclude: !toRakuten });
+        });
+      } else {
+        lines.push(...accountLedgerLines(act, m, account));
+        if (dep) { lines.unshift({ ...depLine, pending: true }); carry += dep; }
+      }
+    } else {
+      bal += carry; carry = 0;
+      const own = accountLedgerLines(act, m, account);
+      const plans = s && s.kind === 'planned' ? (s.items || []).filter((i) => i.account === account).map((i) => ({ month: m, account, label: i.memo || '', amount: i.amount, plan: true })) : [];
+      if (dep) lines.push(depLine);
+      lines.push(...own, ...plans);
+      bal += sum(lines.map((l) => l.amount));
+    }
+    if (m >= `${year}-01`) rows.push({ month: m, plan: m > cur, balance: bal, lines });
+  }
+  const fixed = rows.filter((r) => !r.plan).flatMap((r) => r.lines).filter((l) => !l.plan);
+  return {
+    year: Number(year), rows,
+    goal: yearSavingByAccount({ settings, legacy, ledger }, year, fallback)[account].plan,
+    actual: sum(fixed.filter((l) => !l.exclude).map((l) => l.amount)),
+    excluded: fixed.filter((l) => l.exclude),
+  };
+}
+
+function accountLedgerLines(act, month, account) {
+  const names = { aeon: 'イオン', ufj: 'UFJ', rakuten: '楽天証券', salary: '給与口座' };
+  const lines = act.filter((e) => e.account === account && e.month === month).map((e) => {
+    const dep = e.type === 'deposit';
+    const pair = e.transferId ? act.find((x) => x.transferId === e.transferId && x !== e) : null;
+    const toRakuten = !dep && e.amount < 0 && !!pair && pair.account === 'rakuten';
+    const auto = pair && names[pair.account] ? `${names[pair.account]}${e.amount < 0 ? 'へ' : 'から'}` : e.category || '';
+    return { src: 'ledger', account, id: e.id, month, label: dep ? '定期貯金' : e.memo || auto, memo: e.memo || '', amount: e.amount, dep, toRakuten, exclude: toRakuten || !!e.exclude, canExclude: !dep && !toRakuten };
+  });
+  return [...lines.filter((l) => l.dep), ...lines.filter((l) => !l.dep)];
+}

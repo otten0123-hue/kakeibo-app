@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=49';
-import * as PS from './payslip.js?v=49';
-import * as XL from './xlsx.js?v=49';
+import * as C from './calc.js?v=50';
+import * as PS from './payslip.js?v=50';
+import * as XL from './xlsx.js?v=50';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -385,6 +385,29 @@ function unitTests() {
     eq("予定の月: 6月はイオン 11万＋20万", pm.find((x) => x.month === "2027-06").saving.aeon, 310000);
     eq("予定の月: 5月はイオン 11万", pm.find((x) => x.month === "2027-05").saving.aeon, 110000);
     eq("予定の月: 残高にも上乗せが入る", pm.find((x) => x.month === "2027-06").balance.aeon, 420000);
+  }
+  // 口座のページ（UFJ）の1年分
+  {
+    const legacy = { months: [
+      { month: "2026-10", ufj: { deposit: 100, items: [{ col: "AE", amount: -1000, memo: "楽天証券へ" }, { col: "AG", amount: -30, memo: "修理" }] }, rakuten: { deposit1: 1000 } },
+      { month: "2026-11", ufj: { deposit: 100, items: [{ col: "AE", amount: 500, memo: "旅行", exclude: true }] } },
+    ] };
+    const settings = { ledgerStartMonth: "2026-12", savings: { routines: { ufj: [{ from: "2000-01", amount: 200 }], aeon: [{ from: "2000-01", amount: 1 }] } } };
+    const e = (o) => ({ id: "x", date: "2026-12-20", month: "2026-12", account: "ufj", amount: 0, type: "expense", status: "actual", transferId: null, memo: "", category: "", ...o });
+    const run = (ledger, y, cur) => C.accountYear({ months: C.buildMonthly({ legacy, plans: { months: [] }, ledger, settings }), legacy, ledger, settings, moves: C.savingMoves({ legacy, ledger, settings }) }, y, "ufj", cur);
+    const L = [e({ id: "a", type: "deposit", amount: 200, forMonth: "2026-12" }), e({ id: "b", amount: -40, memo: "保険" }), e({ id: "c", type: "transfer", transferId: "t", amount: -70 }), e({ id: "d", type: "transfer", transferId: "t", account: "rakuten", amount: 70 })];
+    const u = run(L, 2026, "2026-12");
+    eq("UFJの1年分: 12か月", u.rows.length, 12);
+    eq("UFJの1年分: 目標＝定期貯金の合計", u.goal, 400);
+    eq("UFJの1年分: 今年の貯金は楽天と「含めない」を数えない", u.actual, 400 - 30 - 40);
+    eq("UFJの1年分: 残高には全部入る", u.rows[11].balance, 100 - 1000 - 30 + 100 + 500 + 200 - 40 - 70);
+    eq("UFJの1年分: 数えないもの", u.excluded.map((l) => l.label).join("/"), "楽天証券へ/旅行/楽天証券へ");
+    const n = run(L, 2027, "2026-12");
+    eq("UFJの来年: 見込みの残高", n.rows[1].balance, u.rows[11].balance + 400);
+    eq("UFJの来年: 実績はまだ0", n.actual, 0);
+    const p = run([e({ id: "b", amount: -40, memo: "保険" })], 2026, "2026-12");
+    eq("UFJの未入金: 残高に入れない", p.rows[11].balance, p.rows[10].balance - 40);
+    eq("UFJの未入金: 先の見込みには入れる", run([e({ id: "b", amount: -40 })], 2027, "2026-12").rows[0].balance, p.rows[11].balance + 400);
   }
   // 貯蓄管理（イオン銀行）の1年分: 年間貯金額＝SUM(S,T,V,X,Z)、楽天証券へ送った額を足し戻して今年の貯金
   {

@@ -1,6 +1,6 @@
 // ドライブ上のデータ（正本）の読み込みと保存。端末には保存しない（画面を開いている間だけメモリに持つ）。
-import * as D from './drive.js?v=49';
-import { ledgerYear, mergeBills } from './calc.js?v=49';
+import * as D from './drive.js?v=50';
+import { ledgerYear, mergeBills } from './calc.js?v=50';
 
 const CFG = window.KAKEIBO_CONFIG || {};
 
@@ -129,7 +129,7 @@ export async function saveBills(bills) {
 
 // Excelから移した月（legacy-monthly.json）の1件を直す。idx は 'deposit'（定期貯金）か items の番号
 //   保存の前に、その日の最初の1回だけ backup/ に直す前のファイルを控える
-export async function saveLegacyItem(month, account, idx, { amount, memo }) {
+export async function saveLegacyItem(month, account, idx, { amount, memo, exclude }) {
   const id = state.files['legacy-monthly.json'];
   const latest = await D.readJson(id);
   const rec = (latest.months || []).find((m) => m.month === month);
@@ -145,6 +145,8 @@ export async function saveLegacyItem(month, account, idx, { amount, memo }) {
     if (!it) throw new Error('この項目が見つかりません');
     it.amount = amount;
     it.memo = memo;
+    if (exclude === true) it.exclude = true;
+    else if (exclude === false) delete it.exclude;
   }
   latest.updatedAt = new Date().toISOString();
   state.files['legacy-monthly.json'] = await D.writeJson(state.folders.data, 'legacy-monthly.json', latest, id);
