@@ -1,6 +1,6 @@
 // ドライブ上のデータ（正本）の読み込みと保存。端末には保存しない（画面を開いている間だけメモリに持つ）。
-import * as D from './drive.js?v=52';
-import { ledgerYear, mergeBills } from './calc.js?v=52';
+import * as D from './drive.js?v=53';
+import { ledgerYear, mergeBills } from './calc.js?v=53';
 
 const CFG = window.KAKEIBO_CONFIG || {};
 
@@ -130,18 +130,21 @@ export async function saveBills(bills) {
 // Excelから移した月（legacy-monthly.json）の1件を直す。idx は 'deposit'（定期貯金）か items の番号。
 //   楽天証券は 'deposit1'・'deposit2'（入金）・'profit'（利確・損切り）。楽天証券への移動は、相手の口座の同じ額もそろえる
 //   保存の前に、その日の最初の1回だけ backup/ に直す前のファイルを控える
-export async function saveLegacyItem(month, account, idx, { amount, memo, exclude, from, toRakuten, remove }) {
+export async function saveLegacyItem(month, account, idx, { amount, memo, exclude, from, toRakuten, remove, date }) {
   const { latest, rec } = await openLegacy(month);
   if (account === 'rakuten' && !rec.rakuten) rec.rakuten = {};
   if (!rec[account]) throw new Error('この月の記録が見つかりません');
   await backupLegacy(latest);
-  if (idx === 'deposit') rec[account].deposit = amount;
-  else if (idx === 'profit') rec.rakuten.profit = amount;
+  // 日付（空欄なら付けない）。Excelには日付がないので、入れたものだけに付く
+  const setDate = (o, k) => { if (date === undefined) return; if (date) o[k] = date; else delete o[k]; };
+  if (idx === 'deposit') { rec[account].deposit = amount; setDate(rec[account], 'depositDate'); }
+  else if (idx === 'profit') { rec.rakuten.profit = amount; setDate(rec.rakuten, 'profitDate'); }
   else if (idx === 'deposit1' || idx === 'deposit2') {
     const old = rec.rakuten[idx];
     const it = from && rec[from] && (rec[from].items || []).find((x) => x.amount === -old);
-    if (it) it.amount = -amount;
+    if (it) { it.amount = -amount; setDate(it, 'date'); }
     rec.rakuten[idx] = amount;
+    setDate(rec.rakuten, `${idx}Date`);
   } else {
     const it = (rec[account].items || [])[idx];
     if (!it) throw new Error('この項目が見つかりません');
@@ -149,9 +152,10 @@ export async function saveLegacyItem(month, account, idx, { amount, memo, exclud
     const k = toRakuten ? ['deposit1', 'deposit2'].find((x) => rk[x] && rk[x] === -it.amount) : null;
     if (remove) {
       if (!it.added) throw new Error('Excelから移した項目は消せません');
-      if (k) delete rk[k];
+      if (k) { delete rk[k]; delete rk[`${k}Date`]; }
       rec[account].items.splice(idx, 1);
-    } else if (k) rk[k] = -amount;
+    } else if (k) { rk[k] = -amount; setDate(rk, `${k}Date`); }
+    setDate(it, 'date');
     it.amount = amount;
     it.memo = memo;
     if (exclude === true) it.exclude = true;
@@ -171,6 +175,7 @@ export async function saveLegacyAdd(month, list) {
       if (amount < 0) throw new Error('この月の楽天証券からの出金は入れられません（Excelに出金の欄がないため）');
       if (!slot) throw new Error('この月の楽天証券の入金は、もう2件入っています');
       rk[slot] = amount;
+      if (date) rk[`${slot}Date`] = date;
     } else {
       const a = rec[account] || (rec[account] = {});
       (a.items || (a.items = [])).push({ amount, memo, date, added: true });

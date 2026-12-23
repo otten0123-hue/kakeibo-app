@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=52';
-import * as D from './drive.js?v=52';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem, saveLegacyAdd } from './store.js?v=52';
-import * as P from './payslip.js?v=52';
-import * as XL from './xlsx.js?v=52';
+import * as C from './calc.js?v=53';
+import * as D from './drive.js?v=53';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem, saveLegacyAdd } from './store.js?v=53';
+import * as P from './payslip.js?v=53';
+import * as XL from './xlsx.js?v=53';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1281,6 +1281,14 @@ function openFix(ln, focus) {
   $('fx-memo-row').hidden = !!ln.dep || !!ln.noMemo;
   $('fx-memo').value = ln.dep ? '' : ln.src === 'ledger' ? ln.memo : ln.label;
   $('fx-amount').value = ln.src === 'new' ? '' : C.yen(ln.amount);
+  // Excelの頃の月は、その月の中の日付だけ（別の月に動くと、月ごとの残高がExcelと合わなくなる）。空欄でもよい
+  const legacy = ln.src === 'legacy';
+  const range = C.monthDays(ln.month, startDay());
+  const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+  $('fx-date').min = legacy ? range.from : C.monthDays(ledgerStart(), startDay()).from;
+  $('fx-date').max = legacy ? range.to : '';
+  $('fx-date').value = ln.src === 'new' ? (ln.month === thisMonth() ? today() : range.from) : ln.date || '';
+  $('fx-date-note').textContent = legacy ? `${md(range.from)}〜${md(range.to)}。空欄でもよい` : '';
   $('fx-goal-row').hidden = !ln.canExclude;
   setFixGoal(!!ln.exclude);
   $('fx-del').hidden = !(ln.added || (ln.src === 'ledger' && !ln.dep));
@@ -1298,19 +1306,29 @@ async function saveFix() {
   const raw = $('fx-amount').value.trim().replace(/^[−ーｰ－]/, '-');
   const amount = parseYen(raw);
   if (!raw || !Number.isFinite(amount)) { $('fx-error').textContent = '金額を数字で入れてください'; return; }
+  const date = $('fx-date').value;
+  if ($('fx-date').validity.badInput) { $('fx-error').textContent = '日付を最後まで入れてください'; return; }
+  if (ln.src === 'legacy') {
+    if (date && C.accountingMonth(date, startDay()) !== ln.month) { $('fx-error').textContent = `日付は ${$('fx-date-note').textContent.replace('。空欄でもよい', '')} の中で入れてください`; return; }
+  } else if (!date) { $('fx-error').textContent = '日付を入れてください'; return; }
+  else if (C.accountingMonth(date, startDay()) < ledgerStart()) { $('fx-error').textContent = `${monthLabel(ledgerStart())}より前の月には動かせません`; return; }
   if (ln.src === 'new' && !Math.round(amount)) { $('fx-error').textContent = '金額を入れてください'; return; }
   const memo = $('fx-memo').value.trim();
   $('fx-save').disabled = true;
   try {
-    if (ln.src === 'legacy') await saveLegacyItem(ln.month, ln.account || 'aeon', ln.idx, { amount: Math.round(amount), memo, exclude: ln.canExclude ? fixExclude : undefined, from: ln.from, toRakuten: ln.toRakuten });
-    else if (ln.src === 'new') await saveEntries({ upsert: [C.makeProfit({ month: ln.month, amount, date: ln.month === thisMonth() ? today() : `${ln.month}-15` })] });
+    if (ln.src === 'legacy') await saveLegacyItem(ln.month, ln.account || 'aeon', ln.idx, { amount: Math.round(amount), memo, exclude: ln.canExclude ? fixExclude : undefined, from: ln.from, toRakuten: ln.toRakuten, date });
+    else if (ln.src === 'new') await saveEntries({ upsert: [C.makeProfit({ month: C.accountingMonth(date, startDay()), amount, date })] });
     else {
       const e = state.ledger.find((x) => x.id === ln.id);
-      const ne = { ...e, amount: Math.round(amount), memo: ln.dep ? e.memo : memo };
+      // 日付を変えたら、その日付の月に移す
+      const moved = date !== e.date ? { date, month: C.accountingMonth(date, startDay()) } : {};
+      const ne = { ...e, ...moved, amount: Math.round(amount), memo: ln.dep || ln.noMemo ? e.memo : memo };
       if (ln.canExclude) { if (fixExclude) ne.exclude = true; else delete ne.exclude; }
       // 口座間の移動は、相手の口座の記録も同じ額にそろえる
       const pair = e.transferId ? state.ledger.find((x) => x.transferId === e.transferId && x.id !== e.id) : null;
-      await saveEntries({ upsert: pair ? [ne, { ...pair, amount: -ne.amount }] : [ne] });
+      // 年をまたいで動いたら、前の年のファイルからは消す
+      const olds = pair ? [e, pair] : [e];
+      await saveEntries({ upsert: pair ? [ne, { ...pair, ...moved, amount: -ne.amount }] : [ne], remove: moved.month && moved.month.slice(0, 4) !== e.month.slice(0, 4) ? olds : [] });
     }
     $('fix-dialog').close();
     renderAll();
@@ -1508,7 +1526,7 @@ function renderAcct() {
     acRow('ac-mh', `${Number(r.month.slice(5))}月`, `口座残高 ${C.yen(r.balance)}`),
     ...r.lines.map((ln) => {
       const cls = `ac-r ${ln.reg ? '' : 'ac-in'} ${ln.plan ? 'ac-plan' : ln.exclude ? 'ac-ex' : ln.amount < 0 ? 'ng' : ''}`;
-      const label = h('span', {}, (ln.label || '（備考なし）') + (ln.pending ? '（未入金）' : ''));
+      const label = h('span', {}, ln.date ? h('span', { class: 'ac-d' }, `${Number(ln.date.slice(5, 7))}/${Number(ln.date.slice(8))}`) : null, (ln.label || '（備考なし）') + (ln.pending ? '（未入金）' : ''));
       const amt = h('span', { class: 'num' }, plus(ln.amount));
       if (ln.src) {
         amt.classList.add('ed');

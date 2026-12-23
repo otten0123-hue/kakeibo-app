@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=52">
+  <link rel="stylesheet" href="style.css?v=53">
   <title>家計簿</title>
 </head>
 <body>
@@ -409,6 +409,7 @@
       <div class="tbl form">
         <label class="tr" id="fx-memo-row"><span>項目名</span><input id="fx-memo" type="text" autocomplete="off"></label>
         <label class="tr"><span>金額</span><input id="fx-amount" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="tr"><span>日付<span class="sub lsub" id="fx-date-note"></span></span><input id="fx-date" type="date"></label>
       </div>
       <p class="sub">マイナスは −100,000 のように先頭に −</p>
       <div id="fx-goal-row" hidden>
@@ -518,6 +519,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=52"></script>
+  <script type="module" src="js/app.js?v=53"></script>
 </body>
 </html>

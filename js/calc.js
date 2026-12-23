@@ -1462,13 +1462,13 @@ export function accountYear({ months, legacy, ledger, settings, moves }, year, a
         const rec = ((legacy && legacy.months) || []).find((x) => x.month === m);
         const a = (rec && rec[account]) || {};
         const sent = (moves || []).filter((x) => x.month === m && x.from === account && x.to === 'rakuten').map((x) => -x.amount);
-        if (a.deposit) lines.push({ src: 'legacy', account, month: m, idx: 'deposit', label: '定期貯金', amount: a.deposit, dep: true, reg: true });
+        if (a.deposit) lines.push({ src: 'legacy', account, month: m, idx: 'deposit', label: '定期貯金', amount: a.deposit, dep: true, reg: true, date: a.depositDate || '' });
         if (account === 'rakuten') lines.push(...rakutenLegacyLines(a, m, moves));
         (a.items || []).forEach((it, i) => {
           const k = sent.indexOf(it.amount);
           if (k >= 0) sent.splice(k, 1);
           const toRakuten = it.amount < 0 && (k >= 0 || /楽天証券/.test(it.memo || ''));
-          lines.push({ src: 'legacy', account, month: m, idx: i, label: it.memo || '', amount: it.amount, toRakuten, reg: isBonusItem(account, it), exclude: toRakuten || !!it.exclude, canExclude: !toRakuten && !isBonusItem(account, it), added: !!it.added });
+          lines.push({ src: 'legacy', account, month: m, idx: i, label: it.memo || '', amount: it.amount, toRakuten, reg: isBonusItem(account, it), exclude: toRakuten || !!it.exclude, canExclude: !toRakuten && !isBonusItem(account, it), added: !!it.added, date: it.date || '' });
         });
       } else {
         lines.push(...accountLedgerLines(act, m, account));
@@ -1506,10 +1506,19 @@ function rakutenLegacyLines(a, month, moves) {
     if (!a[idx]) continue;
     const k = got.findIndex((x) => x.amount === a[idx]);
     const from = k >= 0 ? got.splice(k, 1)[0].from : null;
-    lines.push({ src: 'legacy', account: 'rakuten', month, idx, from, label: from ? `${names[from] || from}から` : '入金', amount: a[idx], noMemo: true });
+    lines.push({ src: 'legacy', account: 'rakuten', month, idx, from, label: from ? `${names[from] || from}から` : '入金', amount: a[idx], noMemo: true, date: a[`${idx}Date`] || '' });
   }
-  if (a.profit) lines.push({ src: 'legacy', account: 'rakuten', month, idx: 'profit', label: PROFIT, amount: a.profit, noMemo: true });
+  if (a.profit) lines.push({ src: 'legacy', account: 'rakuten', month, idx: 'profit', label: PROFIT, amount: a.profit, noMemo: true, date: a.profitDate || '' });
   return lines;
+}
+
+// 会計月の初日と最後の日（例: 6月 → 6/15〜7/14）
+export function monthDays(month, startDay = 15) {
+  const p = (n) => String(n).padStart(2, '0');
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5));
+  const end = new Date(y, m, startDay - 1);
+  return { from: `${month}-${p(startDay)}`, to: `${end.getFullYear()}-${p(end.getMonth() + 1)}-${p(end.getDate())}` };
 }
 
 // 楽天証券の利確・損切り（手で入れる。＋／−）の記録
@@ -1526,7 +1535,7 @@ function accountLedgerLines(act, month, account) {
     const toRakuten = !dep && e.amount < 0 && !!pair && pair.account === 'rakuten';
     const auto = pair && names[pair.account] ? `${names[pair.account]}${e.amount < 0 ? 'へ' : 'から'}` : e.category || '';
     const label = dep ? (/賞与/.test(e.memo || '') ? '賞与' : '定期貯金') : account === 'rakuten' && pair ? auto + (e.memo ? `（${e.memo}）` : '') : e.memo || auto;
-    return { src: 'ledger', account, id: e.id, month, label, memo: e.memo || '', amount: e.amount, dep, reg: dep, noMemo: account === 'rakuten', toRakuten, exclude: toRakuten || !!e.exclude, canExclude: !dep && !toRakuten && account !== 'rakuten' };
+    return { src: 'ledger', account, id: e.id, month, date: e.date || '', label, memo: e.memo || '', amount: e.amount, dep, reg: dep, noMemo: account === 'rakuten', toRakuten, exclude: toRakuten || !!e.exclude, canExclude: !dep && !toRakuten && account !== 'rakuten' };
   });
   return [...lines.filter((l) => l.dep), ...lines.filter((l) => !l.dep)];
 }

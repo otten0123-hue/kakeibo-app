@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=52';
-import * as PS from './payslip.js?v=52';
-import * as XL from './xlsx.js?v=52';
+import * as C from './calc.js?v=53';
+import * as PS from './payslip.js?v=53';
+import * as XL from './xlsx.js?v=53';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -435,6 +435,7 @@ function unitTests() {
     eq('楽天: 利確・損切りのあとの残高', r.rows[11].balance, 1293 - 40);
     eq('楽天: 利確・損切りは生活費・手取りに入らない', JSON.stringify([C.summarizeLedger([pf], '2026-12', settings).living, C.summarizeLedger([pf], '2026-12', settings).net]), '[0,null]');
   }
+  eq('会計月の日付の範囲', JSON.stringify([C.monthDays('2026-06'), C.monthDays('2026-12')]), '[{"from":"2026-06-15","to":"2026-07-14"},{"from":"2026-12-15","to":"2027-01-14"}]');
   // Excelの頃の月に足した出し入れ
   {
     const legacy = { months: [{ month: '2026-10', aeon: { deposit: 100, items: [{ amount: -30, memo: '香典', added: true }] } }] };

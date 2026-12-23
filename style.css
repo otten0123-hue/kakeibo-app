@@ -650,3 +650,4 @@ button.link.ac-pf { display: block; margin-left: 24px; padding: 0; font-size: 12
 #a-name-row, #a-past-row { grid-template-columns: 7em 1fr !important; }
 #a-past-row select { width: 100%; }
 #a-name { text-align: left !important; }
+.ac-d { color: var(--muted); font-size: 12px; margin-right: 6px; }
