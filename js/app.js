@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=50';
-import * as D from './drive.js?v=50';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem } from './store.js?v=50';
-import * as P from './payslip.js?v=50';
-import * as XL from './xlsx.js?v=50';
+import * as C from './calc.js?v=51';
+import * as D from './drive.js?v=51';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem } from './store.js?v=51';
+import * as P from './payslip.js?v=51';
+import * as XL from './xlsx.js?v=51';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1267,44 +1267,9 @@ function renderSaving() {
   fill($('sv-line-legend'), h('span', {}, h('i', { style: 'background:#1c1f1d' }), '実績'), h('span', {}, h('i', { class: 'dash' }), `予定（月${C.yen(nextMonthly)}で）`));
 
   renderSavingYear();
-  renderSavingYears();
   if (ui.view === 'history') renderHistory();
   if (ui.view === 'bank') renderBank();
   if (ui.view === 'acct') renderAcct();
-}
-
-// 貯蓄管理（イオン銀行）: 年を選び、月ごとに縦に出し入れを並べる（Excelのイオンの部分）。最後に年間貯金額＋楽天証券へ＝今年の貯金
-function aeonYearOf(y) {
-  return C.aeonYear({ months: cache.months, legacy: state.legacy, ledger: state.ledger, moves: cache.moves, settings: state.settings }, y);
-}
-function renderSavingYears() {
-  const cur = Number(thisMonth().slice(0, 4));
-  const years = [];
-  for (let y = cur; y >= Number(firstDataMonth().slice(0, 4)); y--) years.push(aeonYearOf(y));
-  while (years.length > 1 && !years[years.length - 1].rows.some((r) => r.lines.length)) years.pop();
-  if (!svUi.ayYear || !years.some((x) => x.year === svUi.ayYear)) svUi.ayYear = cur;
-  const ay = years.find((x) => x.year === svUi.ayYear);
-  $('ay-years').replaceChildren(...years.map((x) => {
-    const b = h('button', { type: 'button', class: x.year === ay.year ? 'active' : '' }, `${x.year}`, h('b', { class: x.total < 0 && x.year !== ay.year ? 'ng' : '' }, C.yen(x.total)));
-    b.addEventListener('click', () => { svUi.ayYear = x.year; renderSavingYears(); });
-    return b;
-  }));
-  const sign = (v) => (v > 0 ? `+${C.yen(v)}` : C.yen(v));
-  $('ay-months').replaceChildren(...ay.rows.map((r) => h('div', { class: 'ay-m' },
-    h('div', { class: 'ay-mh' }, `${Number(r.month.slice(5))}月`, h('span', {}, `口座残高 ${C.yen(r.balance)}`)),
-    ...r.lines.map((ln) => {
-      const label = h('span', { class: ln.dep ? '' : 'ed' }, ln.label || '（備考なし）');
-      const amt = h('span', { class: `num ed ${ln.amount < 0 ? 'ng' : ''}` }, sign(ln.amount));
-      if (!ln.dep) label.addEventListener('click', () => openFix(ln, 'memo'));
-      amt.addEventListener('click', () => openFix(ln, 'amount'));
-      return h('div', { class: `ay-r ${ln.dep ? 'dep' : ''}` }, label, amt);
-    }))));
-  const rk = ay.toRakutenMoves.map((m) => `${Number(m.month.slice(5))}月 ${C.yen(m.amount)}`).join('・');
-  $('ay-sum').replaceChildren(
-    h('div', { class: 'ay-tot base' }, h('span', {}, '年間貯金額（Excel）'), h('span', { class: `num ${ay.yearSaving < 0 ? 'ng' : ''}` }, C.yen(ay.yearSaving))),
-    h('div', { class: 'ay-tot' }, h('span', {}, `＋ 楽天証券へ${rk ? `（${rk}）` : ''}`), h('span', { class: 'num' }, sign(ay.toRakuten))),
-    h('div', { class: 'ay-tot all' }, h('span', {}, `${ay.year}年の貯金`), h('span', { class: 'num' }, C.yen(ay.total))),
-  );
 }
 
 // 金額・項目名を押して直す（Excelから移した月は legacy-monthly.json、アプリの月は取引の記録）
@@ -1313,9 +1278,9 @@ function openFix(ln, focus) {
   fixTarget = ln;
   $('fx-title').textContent = `${ln.month ? `${Number(ln.month.slice(5))}月 ` : ''}${ln.dep ? '定期貯金' : '出し入れ'}を直す`;
   if (ln.account) $('fx-title').textContent = `${Number(ln.month.slice(5))}月　${ln.label || '（備考なし）'}`;
-  $('fx-memo-row').hidden = !!ln.dep;
+  $('fx-memo-row').hidden = !!ln.dep || !!ln.noMemo;
   $('fx-memo').value = ln.dep ? '' : ln.src === 'ledger' ? ln.memo : ln.label;
-  $('fx-amount').value = C.yen(ln.amount);
+  $('fx-amount').value = ln.src === 'new' ? '' : C.yen(ln.amount);
   $('fx-goal-row').hidden = !ln.canExclude;
   setFixGoal(!!ln.exclude);
   $('fx-error').textContent = '';
@@ -1332,10 +1297,12 @@ async function saveFix() {
   const raw = $('fx-amount').value.trim().replace(/^[−ーｰ－]/, '-');
   const amount = parseYen(raw);
   if (!raw || !Number.isFinite(amount)) { $('fx-error').textContent = '金額を数字で入れてください'; return; }
+  if (ln.src === 'new' && !Math.round(amount)) { $('fx-error').textContent = '金額を入れてください'; return; }
   const memo = $('fx-memo').value.trim();
   $('fx-save').disabled = true;
   try {
-    if (ln.src === 'legacy') await saveLegacyItem(ln.month, ln.account || 'aeon', ln.idx, { amount: Math.round(amount), memo, exclude: ln.canExclude ? fixExclude : undefined });
+    if (ln.src === 'legacy') await saveLegacyItem(ln.month, ln.account || 'aeon', ln.idx, { amount: Math.round(amount), memo, exclude: ln.canExclude ? fixExclude : undefined, from: ln.from, toRakuten: ln.toRakuten });
+    else if (ln.src === 'new') await saveEntries({ upsert: [C.makeProfit({ month: ln.month, amount, date: ln.month === thisMonth() ? today() : `${ln.month}-15` })] });
     else {
       const e = state.ledger.find((x) => x.id === ln.id);
       const ne = { ...e, amount: Math.round(amount), memo: ln.dep ? e.memo : memo };
@@ -1353,28 +1320,47 @@ async function saveFix() {
   }
 }
 
-// 今年の貯金: 口座ごとに見込みと実績（年を切り替えてさかのぼれる）
+// 貯蓄の一覧: 口座ごとに、見込み（定期）と実績（定期＋イレギュラー）を並べる。口座のページの年間目標と同じ計算・同じ形
+function acctYear(id, y) {
+  return C.accountYear({ months: cache.months, legacy: state.legacy, ledger: state.ledger, settings: state.settings, moves: cache.moves }, y, id, thisMonth(), planDeposit);
+}
+const plus = (v) => (v > 0 ? `+${C.yen(v)}` : C.yen(v));
+const acRow = (cls, a, b) => h('div', { class: `ac-r ${cls}` }, h('span', {}, a), h('span', { class: 'num' }, b));
+const goalText = (d) => d.goalParts.map((p) => `${p.label === '賞与' ? '賞与' : '月'}${C.yen(p.amount)}×${p.count}${p.label === '賞与' ? '回' : 'か月'}`).join(' ＋ ');
+const lineName = (l) => `${l.label || '（備考なし）'}（${Number(l.month.slice(5))}月）`;
+function goalRows(d) {
+  const ex = d.excluded.filter((l) => !l.toRakuten);
+  const diff = d.actual - d.goal;
+  return [
+    acRow('', '見込み（定期貯金）', C.yen(d.goal)),
+    acRow('ac-top', '実績：定期', C.yen(d.regular)),
+    acRow('', '実績：イレギュラー', h('span', { class: d.irregular < 0 ? 'ng' : '' }, plus(d.irregular))),
+    acRow('big', '実績の合計', h('span', { class: d.actual < 0 ? 'ng' : '' }, C.yen(d.actual))),
+    acRow('', '見込みとの差', diff >= 0 ? `${plus(diff)}　達成` : h('span', { class: 'ng' }, `${C.yen(diff)}　未達`)),
+    ex.length ? acRow('ac-ex ac-top', '含めない（実績に数えていない）', '') : null,
+    ...ex.map((l) => acRow('ac-ex ac-in', lineName(l), plus(l.amount))),
+  ];
+}
 function renderSavingYear() {
-  const y = svUi.syYear || thisMonth().slice(0, 4);
-  svUi.syYear = y;
-  const cur = thisMonth().slice(0, 4);
-  $('sv-year-title').textContent = y === cur ? '今年の貯金' : `${y}年の貯金`;
+  const y = Number(svUi.syYear || thisMonth().slice(0, 4));
+  svUi.syYear = String(y);
+  const cur = Number(thisMonth().slice(0, 4));
+  $('sv-year-title').textContent = '貯蓄の一覧';
   $('sy-year').textContent = `${y}年`;
-  $('sy-prev').disabled = y <= firstDataMonth().slice(0, 4);
-  $('sy-next').disabled = y >= String(Number(cur) + 2);
-  const r = C.yearSavingByAccount({ settings: state.settings, legacy: state.legacy, ledger: state.ledger }, y, planDeposit);
-  const ids = C.ROUTINE_ACCOUNTS.map((x) => x.account);
-  const tot = { plan: 0, actual: 0 };
-  const out = [row('th', td(''), tn('見込み'), tn('実績'), tn('あと'))];
-  for (const id of ids) {
-    const o = r[id];
-    tot.plan += o.plan;
-    tot.actual += o.actual;
-    const name = C.ROUTINE_ACCOUNTS.find((x) => x.account === id).name;
-    out.push(row('', h('span', {}, h('b', {}, brandOf(id).short), h('span', { class: 'sub lsub' }, name)), tn(C.yen(o.plan), 'fc'), tn(C.yen(o.actual)), tn(C.yen(o.plan - o.actual), o.plan - o.actual < 0 ? 'ng' : 'fc')));
-  }
-  out.push(row('sum', td('合計'), tn(C.yen(tot.plan), 'fc'), tn(C.yen(tot.actual)), tn(C.yen(tot.plan - tot.actual), tot.plan - tot.actual < 0 ? 'ng' : 'fc')));
-  $('sv-year').replaceChildren(...out);
+  $('sy-prev').disabled = y <= Number(firstDataMonth().slice(0, 4));
+  $('sy-next').disabled = y >= cur + 1;
+  const out = C.ROUTINE_ACCOUNTS.map(({ account }) => {
+    const d = acctYear(account, y);
+    return h('div', { class: 'sv-b' },
+      h('div', { class: 'sv-bh' }, h('b', {}, brandOf(account).short), h('span', { class: 'sub' }, goalText(d))),
+      goalRows(d));
+  });
+  const mv = cache.moves.filter((m) => m.to === 'rakuten' && m.month.startsWith(`${y}-`));
+  out.push(h('div', { class: 'sv-b' },
+    h('div', { class: 'sv-bh' }, h('b', {}, '楽天証券へ移動'), h('span', { class: 'sub' }, '実績からは引いていない')),
+    mv.map((m) => acRow('', `${brandOf(m.from).short}から（${Number(m.month.slice(5))}月）`, C.yen(m.amount))),
+    acRow(mv.length ? 'ac-top big' : '', '移動の合計', C.yen(mv.reduce((t, m) => t + m.amount, 0)))));
+  fill($('sv-year'), out);
 }
 
 // 口座の下の1行（例: 定期貯金 月110,000・6・12月は＋200,000／元本：イオンから150万・UFJから100万）
@@ -1464,7 +1450,7 @@ function bankLines(id, m) {
     });
 }
 
-// 口座のページ（今はUFJだけ）: 年間目標と、1月から12月までの出し入れ
+// 口座のページ（イオン・UFJ・楽天証券）: 年間目標と、1月から12月までの出し入れ
 function openAcct(id) {
   svUi.acct = id;
   svUi.acYear = Number(thisMonth().slice(0, 4));
@@ -1474,44 +1460,50 @@ function openAcct(id) {
 function renderAcct() {
   const id = svUi.acct;
   const y = svUi.acYear;
-  const d = C.accountYear({ months: cache.months, legacy: state.legacy, ledger: state.ledger, settings: state.settings, moves: cache.moves }, y, id, thisMonth(), planDeposit);
+  const rk = id === 'rakuten';
+  const d = acctYear(id, y);
   const used = cache.months.filter((s) => s.flow && s.flow[id]);
   const minY = Number((used[0] || { month: thisMonth() }).month.slice(0, 4));
   const maxY = Math.max(Number(thisMonth().slice(0, 4)) + 1, Number(cache.months[cache.months.length - 1].month.slice(0, 4)));
   $('ac-year').textContent = `${y}年`;
   $('ac-prev').disabled = y <= minY;
   $('ac-next').disabled = y >= maxY;
-  $('ac-title').textContent = `${brandOf(id).short}　年間目標`;
-  const sign = (v) => (v > 0 ? `+${C.yen(v)}` : C.yen(v));
-  const row = (cls, a, b) => h('div', { class: `ac-r ${cls}` }, h('span', {}, a), h('span', { class: 'num' }, b));
-  const rk = d.excluded.filter((l) => l.toRakuten);
-  const ex = d.excluded.filter((l) => !l.toRakuten);
-  const mon = (l) => `${l.label || '（備考なし）'}（${Number(l.month.slice(5))}月）`;
-  fill($('ac-goal'),
-    row('', '目標', C.yen(d.goal)),
-    row(`big ${d.actual < 0 ? 'ng' : ''}`, '今年の貯金（実績）', C.yen(d.actual)),
-    row('', '達成', d.actual >= d.goal ? '達成' : h('span', { class: 'ng' }, `未達（あと ${C.yen(d.goal - d.actual)}）`)),
-    rk.length ? h('div', { class: 'sub' }, '備考') : null,
-    ...rk.map((l) => row('ac-ex', mon(l), `${C.yen(-l.amount)} はノーカウント`)),
-    h('div', { class: 'sub' }, `「含めない」にした出し入れ${ex.length ? '' : '：なし'}`),
-    ...ex.map((l) => row('ac-ex', mon(l), sign(l.amount))));
+  $('ac-goal-card').hidden = rk;
+  $('ac-legend').hidden = rk;
+  $('ac-mtitle').hidden = !rk;
+  $('ac-mtitle').textContent = '楽天証券';
+  if (!rk) {
+    $('ac-title').textContent = `${brandOf(id).short}　年間目標`;
+    const sent = d.excluded.filter((l) => l.toRakuten);
+    fill($('ac-goal'),
+      h('div', { class: 'sub' }, goalText(d)),
+      goalRows(d),
+      sent.length ? h('div', { class: 'sub ac-top' }, '備考：楽天証券へ移した分はノーカウント（実績から引いていない）') : null,
+      sent.map((l) => acRow('ac-in', lineName(l), C.yen(-l.amount))));
+  }
   $('ac-months').replaceChildren(...d.rows.map((r) => h('div', { class: `ay-m ${r.plan ? 'ac-plan' : ''}` },
-    row('ac-mh', `${Number(r.month.slice(5))}月`, `口座残高 ${C.yen(r.balance)}`),
+    acRow('ac-mh', `${Number(r.month.slice(5))}月`, `口座残高 ${C.yen(r.balance)}`),
     ...r.lines.map((ln) => {
-      const cls = `ac-r ${ln.dep ? '' : 'ac-in'} ${ln.plan ? 'ac-plan' : ln.exclude ? 'ac-ex' : ln.amount < 0 ? 'ng' : ''}`;
+      const cls = `ac-r ${ln.reg ? '' : 'ac-in'} ${ln.plan ? 'ac-plan' : ln.exclude ? 'ac-ex' : ln.amount < 0 ? 'ng' : ''}`;
       const label = h('span', {}, (ln.label || '（備考なし）') + (ln.pending ? '（未入金）' : ''));
-      const amt = h('span', { class: 'num' }, sign(ln.amount));
+      const amt = h('span', { class: 'num' }, plus(ln.amount));
       if (ln.src) {
         amt.classList.add('ed');
         amt.addEventListener('click', () => openFix(ln, 'amount'));
-        if (!ln.dep) { label.classList.add('ed'); label.addEventListener('click', () => openFix(ln, 'memo')); }
+        if (!ln.dep && !ln.noMemo) { label.classList.add('ed'); label.addEventListener('click', () => openFix(ln, 'memo')); }
       }
       return h('div', { class: cls }, label, amt);
-    }))));
+    }),
+    rk && !r.plan && (r.month >= ledgerStart() || !r.lines.some((l) => l.label === C.PROFIT)) ? h('button', { type: 'button', class: 'link ac-pf', onclick: () => addProfit(r.month) }, '＋ 利確・損切り') : null)));
+}
+// 楽天証券の利確・損切りを、その月に入れる（Excelの頃の月は利益確定の列、アプリの月は取引の記録）
+function addProfit(m) {
+  const base = { account: 'rakuten', month: m, label: C.PROFIT, amount: 0, noMemo: true };
+  openFix(m < ledgerStart() ? { ...base, src: 'legacy', idx: 'profit' } : { ...base, src: 'new' }, 'amount');
 }
 
 function openBank(id) {
-  if (id === 'ufj') { openAcct(id); return; }
+  if (BRANDS[id]) { openAcct(id); return; }
   svUi.bank = id;
   svUi.bkMonth = C.addMonths(thisMonth(), 0);
   svUi.bkYear = thisMonth().slice(0, 4);

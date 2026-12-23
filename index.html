@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=50">
+  <link rel="stylesheet" href="style.css?v=51">
   <title>家計簿</title>
 </head>
 <body>
@@ -150,25 +150,17 @@
         </div>
         <section class="card" id="sv-year-card">
           <div class="card-head">
-            <h2 id="sv-year-title">今年の貯金</h2>
+            <h2 id="sv-year-title">貯蓄の一覧</h2>
             <div class="yearnav">
               <button type="button" class="icon" id="sy-prev" aria-label="前の年"><span data-icon="chevron-left"></span></button>
               <b id="sy-year"></b>
               <button type="button" class="icon" id="sy-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
             </div>
           </div>
-          <div id="sv-year" class="tbl sy"></div>
-          <p class="sub">見込み＝その年に入れる予定の額（Excelの頃の月はExcelの列、そのあとは月々の額＋賞与の月）。実績＝実際に口座へ入れた額（確保済み）</p>
-        </section>
-        <section class="card" id="sv-years-card">
-          <div class="card-head"><h2>貯蓄管理（イオン銀行）</h2></div>
-          <div id="ay-years" class="ay-years"></div>
-          <div id="ay-months"></div>
-          <div id="ay-sum"></div>
-          <p class="sub">金額・項目名を押すと直せます。口座残高は計算なので直せません</p>
+          <div id="sv-year"></div>
         </section>
         <div id="sv-accounts"></div>
-        <p class="sub hint">銀行を押すと、その口座の入金・出金の画面</p>
+        <p class="sub hint">口座を押すと、月ごとの出し入れ</p>
         <section class="card">
           <h2 class="ih"><span data-icon="line"></span>資産の推移（グラフ）</h2>
           <div id="sv-line" class="vchart"></div>
@@ -216,7 +208,7 @@
         <p class="sub hint">「送金」で楽天証券へ移すと、楽天証券の額にも足す</p>
       </section>
 
-      <!-- 貯蓄 → UFJのページ（年間目標と、月ごとの出し入れ） -->
+      <!-- 貯蓄 → 口座のページ（イオン・UFJ・楽天証券。年間目標と、月ごとの出し入れ） -->
       <section id="view-acct" class="view" hidden>
         <div class="top">
           <div class="topnav"><button type="button" class="back" data-back="saving"><span data-icon="chevron-left"></span>貯蓄へ戻る</button><span class="sp"></span>
@@ -227,14 +219,15 @@
             </div>
           </div>
         </div>
-        <section class="card">
+        <section class="card" id="ac-goal-card">
           <h2 id="ac-title"></h2>
           <div id="ac-goal"></div>
         </section>
         <section class="card">
+          <h2 id="ac-mtitle" hidden></h2>
           <div id="ac-months"></div>
         </section>
-        <p class="sub hint">黒・赤＝含める　<span class="ac-ex">緑＝含めない（今年の貯金に数えない）</span>　<span class="ac-plan">青＝見込み</span></p>
+        <p class="sub hint" id="ac-legend">黒・赤＝含める　<span class="ac-ex">緑＝含めない（今年の貯金に数えない）</span>　<span class="ac-plan">青＝見込み</span></p>
         <button type="button" id="ac-add" class="secondary full"><span data-icon="plus"></span>入金・出金を入れる</button>
       </section>
 
@@ -524,6 +517,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=50"></script>
+  <script type="module" src="js/app.js?v=51"></script>
 </body>
 </html>

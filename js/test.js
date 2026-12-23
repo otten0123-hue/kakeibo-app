@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=50';
-import * as PS from './payslip.js?v=50';
-import * as XL from './xlsx.js?v=50';
+import * as C from './calc.js?v=51';
+import * as PS from './payslip.js?v=51';
+import * as XL from './xlsx.js?v=51';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -409,21 +409,31 @@ function unitTests() {
     eq("UFJの未入金: 残高に入れない", p.rows[11].balance, p.rows[10].balance - 40);
     eq("UFJの未入金: 先の見込みには入れる", run([e({ id: "b", amount: -40 })], 2027, "2026-12").rows[0].balance, p.rows[11].balance + 400);
   }
-  // 貯蓄管理（イオン銀行）の1年分: 年間貯金額＝SUM(S,T,V,X,Z)、楽天証券へ送った額を足し戻して今年の貯金
+  // 口座のページ（イオン・楽天証券）: 賞与は定期、そのほかはイレギュラー
   {
     const legacy = { months: [
-      { month: '2025-01', aeon: { deposit: 110000, items: [{ col: 'X', amount: -3000000, memo: '広樹へ' }, { col: 'T', amount: 50000, memo: '賞与' }] }, ufj: { deposit: 35800 } },
-      { month: '2025-02', aeon: { deposit: 110000, items: [{ col: 'X', amount: -500000, memo: '楽天証券へ' }] }, ufj: { deposit: 35800 }, rakuten: { deposit1: 500000 } },
+      { month: '2026-06', aeon: { deposit: 100, items: [{ col: 'T', amount: 50, memo: '賞与' }, { col: 'V', amount: 500, memo: '旅行', exclude: true }, { col: 'X', amount: -1000, memo: '楽天証券へ' }] }, ufj: { deposit: 10, items: [{ col: 'AE', amount: -300, memo: '楽天証券へ' }] }, rakuten: { deposit1: 1000, deposit2: 300, profit: -7 } },
+      { month: '2026-11', aeon: { deposit: 100, items: [{ col: 'X', amount: -30, memo: '台湾' }] }, ufj: { deposit: 10 } },
     ] };
-    const settings = { ledgerStartMonth: '2026-12' };
-    const months = C.buildMonthly({ legacy, plans: { months: [] }, ledger: [], settings });
-    const ay = C.aeonYear({ months, legacy, ledger: [], moves: C.savingMoves({ legacy, ledger: [], settings }), settings }, 2025);
-    eq('イオン1年分: 月ごとの行', ay.rows.map((r) => r.month).join(','), '2025-01,2025-02');
-    eq('イオン1年分: 1月の出し入れ（定期貯金＋2件）', ay.rows[0].lines.map((l) => `${l.label}:${l.amount}`).join('/'), '定期貯金:110000/広樹へ:-3000000/賞与:50000');
-    eq('イオン1年分: 口座残高', ay.rows[1].balance, 110000 - 3000000 + 50000 + 110000 - 500000);
-    eq('イオン1年分: 年間貯金額＝S+T+V+X+Z', ay.yearSaving, 110000 - 3000000 + 50000 + 110000 - 500000);
-    eq('イオン1年分: 楽天証券へ送った額', ay.toRakuten, 500000);
-    eq('イオン1年分: 今年の貯金＝年間貯金額＋楽天証券へ', ay.total, ay.yearSaving + 500000);
+    const settings = { ledgerStartMonth: '2026-12', savings: { routines: { aeon: [{ from: '2000-01', amount: 100 }], ufj: [{ from: '2000-01', amount: 10 }] }, bonusExtra: { account: 'aeon', amount: 50, months: [6, 12] } } };
+    const run = (ledger, y, acc) => C.accountYear({ months: C.buildMonthly({ legacy, plans: { months: [] }, ledger, settings }), legacy, ledger, settings, moves: C.savingMoves({ legacy, ledger, settings }) }, y, acc, '2026-12');
+    const L = [{ id: 'a', memo: '12月分' , amount: 100 }, { id: 'b', memo: '12月分 賞与', amount: 50 }].map((o) => ({ date: '2026-12-20', month: '2026-12', forMonth: '2026-12', account: 'aeon', type: 'deposit', status: 'actual', transferId: null, ...o }));
+    const a = run(L, 2026, 'aeon');
+    eq('イオン: 目標＝定期貯金＋賞与2回', a.goal, 300 + 100);
+    eq('イオン: 目標の内訳', a.goalParts.map((p) => `${p.label}${p.amount}x${p.count}`).join('/'), '定期貯金100x3/賞与50x2');
+    eq('イオン: 定期の実績に6月と12月の賞与が入る', a.regular, 400);
+    eq('イオン: イレギュラー（含めない・楽天を除く）', a.irregular, -30);
+    eq('イオン: 今年の貯金', a.actual, 370);
+    eq('イオン: 12月の残高には全部入る', a.rows[11].balance, 100 + 50 + 500 - 1000 + 100 - 30 + 150);
+    eq('イオン: 12月の賞与の名前', a.rows[11].lines.map((l) => l.label).join('/'), '定期貯金/賞与');
+    const n = run(L, 2027, 'aeon');
+    eq('イオンの来年: 6月は定期貯金と賞与に分ける', n.rows[5].lines.map((l) => `${l.label}${l.amount}`).join('/'), '定期貯金100/賞与50');
+    eq('イオンの来年: 年末の見込み', n.rows[11].balance, a.rows[11].balance + 100 * 12 + 50 * 2);
+    const pf = C.makeProfit({ month: '2026-12', amount: -40, date: '2026-12-20' });
+    const r = run([...L, pf], 2026, 'rakuten');
+    eq('楽天: 6月の入金はどの銀行からか', r.rows[5].lines.map((l) => `${l.label}${l.amount}`).join('/'), 'イオンから1000/UFJから300/利確・損切り-7');
+    eq('楽天: 利確・損切りのあとの残高', r.rows[11].balance, 1293 - 40);
+    eq('楽天: 利確・損切りは生活費・手取りに入らない', JSON.stringify([C.summarizeLedger([pf], '2026-12', settings).living, C.summarizeLedger([pf], '2026-12', settings).net]), '[0,null]');
   }
   // バックアップの xlsx
   eq("CRC32（123456789）", XL.crc32(new TextEncoder().encode("123456789")).toString(16), "cbf43926");

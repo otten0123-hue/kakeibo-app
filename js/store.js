@@ -1,6 +1,6 @@
 // ドライブ上のデータ（正本）の読み込みと保存。端末には保存しない（画面を開いている間だけメモリに持つ）。
-import * as D from './drive.js?v=50';
-import { ledgerYear, mergeBills } from './calc.js?v=50';
+import * as D from './drive.js?v=51';
+import { ledgerYear, mergeBills } from './calc.js?v=51';
 
 const CFG = window.KAKEIBO_CONFIG || {};
 
@@ -127,12 +127,14 @@ export async function saveBills(bills) {
   state.bills = latest;
 }
 
-// Excelから移した月（legacy-monthly.json）の1件を直す。idx は 'deposit'（定期貯金）か items の番号
+// Excelから移した月（legacy-monthly.json）の1件を直す。idx は 'deposit'（定期貯金）か items の番号。
+//   楽天証券は 'deposit1'・'deposit2'（入金）・'profit'（利確・損切り）。楽天証券への移動は、相手の口座の同じ額もそろえる
 //   保存の前に、その日の最初の1回だけ backup/ に直す前のファイルを控える
-export async function saveLegacyItem(month, account, idx, { amount, memo, exclude }) {
+export async function saveLegacyItem(month, account, idx, { amount, memo, exclude, from, toRakuten }) {
   const id = state.files['legacy-monthly.json'];
   const latest = await D.readJson(id);
   const rec = (latest.months || []).find((m) => m.month === month);
+  if (rec && account === 'rakuten' && !rec.rakuten) rec.rakuten = {};
   if (!rec || !rec[account]) throw new Error('この月の記録が見つかりません');
   const d = new Date();
   const day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
@@ -140,9 +142,18 @@ export async function saveLegacyItem(month, account, idx, { amount, memo, exclud
   const bkName = `legacy-monthly.backup-${day}.json`;
   if (!(await D.findChild(bk, bkName))) await D.writeJson(bk, bkName, latest);
   if (idx === 'deposit') rec[account].deposit = amount;
-  else {
+  else if (idx === 'profit') rec.rakuten.profit = amount;
+  else if (idx === 'deposit1' || idx === 'deposit2') {
+    const old = rec.rakuten[idx];
+    const it = from && rec[from] && (rec[from].items || []).find((x) => x.amount === -old);
+    if (it) it.amount = -amount;
+    rec.rakuten[idx] = amount;
+  } else {
     const it = (rec[account].items || [])[idx];
     if (!it) throw new Error('この項目が見つかりません');
+    const rk = rec.rakuten || {};
+    const k = toRakuten ? ['deposit1', 'deposit2'].find((x) => rk[x] && rk[x] === -it.amount) : null;
+    if (k) rk[k] = -amount;
     it.amount = amount;
     it.memo = memo;
     if (exclude === true) it.exclude = true;

@@ -1235,6 +1235,16 @@ export function depositAmount(settings, account, month, fallback = null) {
   return base + bonusExtra(settings, account, month);
 }
 
+// その月に口座へ入れる額を、定期貯金と賞与の上乗せに分ける（「この月だけ」の額を入れた月は分けない）
+export function depositParts(settings, account, month, fallback = null) {
+  const total = depositAmount(settings, account, month, fallback) || 0;
+  const once = settings && settings.savings && settings.savings.months && settings.savings.months[month];
+  const bonus = once && once[account] != null ? 0 : bonusExtra(settings, account, month);
+  return [{ label: '定期貯金', amount: total - bonus }, { label: '賞与', amount: bonus }].filter((p) => p.amount);
+}
+// Excelの頃の月の「賞与」の入金（イオンのその他収入の列。備考が「賞与」で始まるもの）
+export const isBonusItem = (account, it) => account === 'aeon' && it.amount > 0 && /^賞与/.test(it.memo || '');
+
 // ---------- ガス・電気（東邦ガス）のスクショから請求額を読む ----------
 // ドライブのOCRの文字から読む。OCRは見出しと数字の行がずれることがあるので、
 //   1) 「ご請求金額・請求額・お支払い金額・合計」の行か、その下3行までにある「○円」
@@ -1375,17 +1385,28 @@ export function weekBudgets(month, total, startDay = 15) {
 export function yearSavingByAccount({ settings, legacy, ledger }, year, fallback = null) {
   const start = (settings && settings.ledgerStartMonth) || '9999-12';
   const out = {};
-  for (const r of ROUTINE_ACCOUNTS) out[r.account] = { plan: 0, actual: 0 };
+  for (const r of ROUTINE_ACCOUNTS) out[r.account] = { plan: 0, actual: 0, parts: [] };
+  // parts: 見込みの内訳（同じ額が続く月をまとめる。例: 月110,000×12、賞与200,000×2）
+  const part = (o, label, amount) => {
+    if (!amount) return;
+    const p = o.parts.find((x) => x.label === label && x.amount === amount);
+    if (p) p.count++; else o.parts.push({ label, amount, count: 1 });
+  };
   for (let i = 1; i <= 12; i++) {
     const m = ym(Number(year), i);
     for (const r of ROUTINE_ACCOUNTS) {
       const o = out[r.account];
       if (m < start) {
         const rec = ((legacy && legacy.months) || []).find((x) => x.month === m);
-        const v = (rec && rec[r.account] && rec[r.account].deposit) || 0;
+        const a = (rec && rec[r.account]) || {};
+        const bonus = (a.items || []).filter((it) => isBonusItem(r.account, it));
+        const v = (a.deposit || 0) + sum(bonus.map((it) => it.amount));
         o.plan += v;
         o.actual += v;
+        part(o, '定期貯金', a.deposit);
+        for (const it of bonus) part(o, '賞与', it.amount);
       } else {
+        for (const p of depositParts(settings, r.account, m, fallback)) part(o, p.label, p.amount);
         o.plan += depositAmount(settings, r.account, m, fallback) || 0;
         o.actual += sum((ledger || []).filter((e) => e.type === 'deposit' && e.account === r.account && e.forMonth === m && (e.status || 'actual') === 'actual').map((e) => e.amount));
       }
@@ -1416,39 +1437,9 @@ export function simulateAccounts({ settings }, month, start, toYear, fallback = 
   return rows;
 }
 
-// 貯蓄管理（イオン銀行）の1年分: Excelのイオンの部分（R〜AA列）を月ごとに縦に並べる
-//   月ごとに 口座残高（R列。計算）と、その月の出し入れ（定期貯金＝S列、その他収入・支出＝T・V・X・Z列と備考）
-//   yearSaving = 年間貯金額（Excelの合計の行の T＝SUM(S,T,V,X,Z)）
-//   toRakuten  = その年にイオンから楽天証券へ送った額（使ったお金ではないので、足し戻して「今年の貯金」にする）
-//   アプリで記録する月（ledgerStartMonth から）は、その月のイオンの記録。予定の月は出さない
-export function aeonYear({ months, legacy, ledger, moves, settings }, year) {
-  const start = (settings && settings.ledgerStartMonth) || '9999-12';
-  const done = (months || []).filter((s) => s.kind !== 'planned' && s.month.startsWith(`${year}-`));
-  const rows = done.map((s) => {
-    const lines = [];
-    if (s.month < start) {
-      const rec = ((legacy && legacy.months) || []).find((x) => x.month === s.month);
-      const a = (rec && rec.aeon) || {};
-      if (a.deposit) lines.push({ src: 'legacy', month: s.month, idx: 'deposit', label: '定期貯金', amount: a.deposit, dep: true });
-      (a.items || []).forEach((it, i) => lines.push({ src: 'legacy', month: s.month, idx: i, label: it.memo || '', amount: it.amount }));
-    } else {
-      for (const e of (ledger || []).filter((x) => x.account === 'aeon' && x.month === s.month && (x.status || 'actual') === 'actual')) {
-        const dep = e.type === 'deposit';
-        lines.push({ src: 'ledger', id: e.id, label: dep ? (/賞与/.test(e.memo || '') ? '賞与' : '定期貯金') : e.memo || e.category || '', memo: e.memo || '', amount: e.amount, dep });
-      }
-    }
-    return { month: s.month, balance: (s.balance && s.balance.aeon) || 0, flow: (s.flow && s.flow.aeon) || 0, lines };
-  });
-  const last = done.length ? done[done.length - 1].month : '';
-  const yearSaving = sum(rows.map((r) => r.flow));
-  const toRakutenMoves = (moves || []).filter((m) => m.from === 'aeon' && m.to === 'rakuten' && m.month.startsWith(`${year}-`) && m.month <= last);
-  const toRakuten = sum(toRakutenMoves.map((m) => m.amount));
-  return { year: Number(year), rows, yearSaving, toRakuten, toRakutenMoves, total: yearSaving + toRakuten };
-}
-
-// 口座のページの1年分（UFJ）: 1月〜12月の口座残高と出し入れ、年間目標、今年の貯金
-//   年間目標＝その年の各月に決めた定期貯金の合計
-//   今年の貯金＝定期貯金＋臨時の出し入れ。楽天証券へ移した分と「含めない」（exclude）は数えない
+// 口座のページの1年分（イオン・UFJ・楽天証券）: 1月〜12月の口座残高と出し入れ、年間目標、今年の貯金
+//   年間目標＝その年の各月に決めた定期貯金の合計（イオンは賞与の上乗せも足す）
+//   今年の貯金＝定期（定期貯金・賞与。reg）＋イレギュラー（そのほか）。楽天証券へ移した分と「含めない」（exclude）は数えない
 //   cur（今月）までは確定、来月から先は見込み（予定どおりの定期貯金）
 export function accountYear({ months, legacy, ledger, settings, moves }, year, account, cur, fallback = null) {
   const start = (settings && settings.ledgerStartMonth) || '9999-12';
@@ -1464,41 +1455,67 @@ export function accountYear({ months, legacy, ledger, settings, moves }, year, a
     const s = byMonth.get(m);
     const lines = [];
     const dep = m >= start && !done.has(m) ? depositAmount(settings, account, m, fallback) || 0 : 0;
-    const depLine = { month: m, account, label: '定期貯金', amount: dep, dep: true, plan: true };
+    const depLines = dep ? depositParts(settings, account, m, fallback).map((p) => ({ month: m, account, label: p.label, amount: p.amount, dep: true, reg: true, plan: true })) : [];
     if (m <= cur) {
       if (s && s.kind !== 'planned') bal += s.flow[account] || 0;
       if (m < start) {
         const rec = ((legacy && legacy.months) || []).find((x) => x.month === m);
         const a = (rec && rec[account]) || {};
         const sent = (moves || []).filter((x) => x.month === m && x.from === account && x.to === 'rakuten').map((x) => -x.amount);
-        if (a.deposit) lines.push({ src: 'legacy', account, month: m, idx: 'deposit', label: '定期貯金', amount: a.deposit, dep: true });
+        if (a.deposit) lines.push({ src: 'legacy', account, month: m, idx: 'deposit', label: '定期貯金', amount: a.deposit, dep: true, reg: true });
+        if (account === 'rakuten') lines.push(...rakutenLegacyLines(a, m, moves));
         (a.items || []).forEach((it, i) => {
           const k = sent.indexOf(it.amount);
           if (k >= 0) sent.splice(k, 1);
           const toRakuten = it.amount < 0 && (k >= 0 || /楽天証券/.test(it.memo || ''));
-          lines.push({ src: 'legacy', account, month: m, idx: i, label: it.memo || '', amount: it.amount, toRakuten, exclude: toRakuten || !!it.exclude, canExclude: !toRakuten });
+          lines.push({ src: 'legacy', account, month: m, idx: i, label: it.memo || '', amount: it.amount, toRakuten, reg: isBonusItem(account, it), exclude: toRakuten || !!it.exclude, canExclude: !toRakuten && !isBonusItem(account, it) });
         });
       } else {
         lines.push(...accountLedgerLines(act, m, account));
-        if (dep) { lines.unshift({ ...depLine, pending: true }); carry += dep; }
+        if (dep) { lines.unshift(...depLines.map((l) => ({ ...l, pending: true }))); carry += dep; }
       }
     } else {
       bal += carry; carry = 0;
       const own = accountLedgerLines(act, m, account);
       const plans = s && s.kind === 'planned' ? (s.items || []).filter((i) => i.account === account).map((i) => ({ month: m, account, label: i.memo || '', amount: i.amount, plan: true })) : [];
-      if (dep) lines.push(depLine);
+      lines.push(...depLines);
       lines.push(...own, ...plans);
       bal += sum(lines.map((l) => l.amount));
     }
     if (m >= `${year}-01`) rows.push({ month: m, plan: m > cur, balance: bal, lines });
   }
   const fixed = rows.filter((r) => !r.plan).flatMap((r) => r.lines).filter((l) => !l.plan);
+  const y = yearSavingByAccount({ settings, legacy, ledger }, year, fallback)[account] || { plan: 0, parts: [] };
+  const counted = fixed.filter((l) => !l.exclude);
+  const regular = sum(counted.filter((l) => l.reg).map((l) => l.amount));
+  const irregular = sum(counted.filter((l) => !l.reg).map((l) => l.amount));
   return {
     year: Number(year), rows,
-    goal: yearSavingByAccount({ settings, legacy, ledger }, year, fallback)[account].plan,
-    actual: sum(fixed.filter((l) => !l.exclude).map((l) => l.amount)),
+    goal: y.plan, goalParts: y.parts,
+    regular, irregular, actual: regular + irregular,
     excluded: fixed.filter((l) => l.exclude),
   };
+}
+
+// 楽天証券のExcelの頃の月: 入金1・入金2（どの銀行からかは、同じ月の同じ額の移動から）と利益確定
+function rakutenLegacyLines(a, month, moves) {
+  const names = { aeon: 'イオン', ufj: 'UFJ' };
+  const got = (moves || []).filter((x) => x.month === month && x.to === 'rakuten' && x.legacy).map((x) => ({ ...x }));
+  const lines = [];
+  for (const idx of ['deposit1', 'deposit2']) {
+    if (!a[idx]) continue;
+    const k = got.findIndex((x) => x.amount === a[idx]);
+    const from = k >= 0 ? got.splice(k, 1)[0].from : null;
+    lines.push({ src: 'legacy', account: 'rakuten', month, idx, from, label: from ? `${names[from] || from}から` : '入金', amount: a[idx], noMemo: true });
+  }
+  if (a.profit) lines.push({ src: 'legacy', account: 'rakuten', month, idx: 'profit', label: PROFIT, amount: a.profit, noMemo: true });
+  return lines;
+}
+
+// 楽天証券の利確・損切り（手で入れる。＋／−）の記録
+export const PROFIT = '利確・損切り';
+export function makeProfit({ month, amount, date }, now = new Date()) {
+  return { id: newId(), date, month, account: 'rakuten', amount: Math.round(amount), category: PROFIT, type: 'income', transferId: null, memo: '', status: 'actual', source: 'manual', createdAt: isoLocal(now) };
 }
 
 function accountLedgerLines(act, month, account) {
@@ -1508,7 +1525,8 @@ function accountLedgerLines(act, month, account) {
     const pair = e.transferId ? act.find((x) => x.transferId === e.transferId && x !== e) : null;
     const toRakuten = !dep && e.amount < 0 && !!pair && pair.account === 'rakuten';
     const auto = pair && names[pair.account] ? `${names[pair.account]}${e.amount < 0 ? 'へ' : 'から'}` : e.category || '';
-    return { src: 'ledger', account, id: e.id, month, label: dep ? '定期貯金' : e.memo || auto, memo: e.memo || '', amount: e.amount, dep, toRakuten, exclude: toRakuten || !!e.exclude, canExclude: !dep && !toRakuten };
+    const label = dep ? (/賞与/.test(e.memo || '') ? '賞与' : '定期貯金') : account === 'rakuten' && auto ? auto + (e.memo ? `（${e.memo}）` : '') : e.memo || auto;
+    return { src: 'ledger', account, id: e.id, month, label, memo: e.memo || '', amount: e.amount, dep, reg: dep, noMemo: account === 'rakuten', toRakuten, exclude: toRakuten || !!e.exclude, canExclude: !dep && !toRakuten && account !== 'rakuten' };
   });
   return [...lines.filter((l) => l.dep), ...lines.filter((l) => !l.dep)];
 }
