@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=51">
+  <link rel="stylesheet" href="style.css?v=52">
   <title>家計簿</title>
 </head>
 <body>
@@ -416,7 +416,7 @@
         <div class="seg wide" id="fx-goal"><button type="button" data-ex="">含める</button><button type="button" data-ex="1">含めない</button></div>
       </div>
       <p id="fx-error" class="error small"></p>
-      <div class="dialog-actions"><button type="submit" id="fx-save">保存</button></div>
+      <div class="dialog-actions"><button type="button" id="fx-del" class="secondary" hidden>削除</button><button type="submit" id="fx-save">保存</button></div>
     </form>
   </dialog>
   <dialog id="item-dialog">
@@ -501,10 +501,11 @@
     </div>
     <div class="tbl form">
       <label class="tr" id="a-to-row"><span>送金先</span><select id="a-to"></select></label>
-      <label class="tr" id="a-cat-row"><span>内容</span><select id="a-cat"></select></label>
+      <label class="tr" id="a-name-row"><span>内容</span><input id="a-name" type="text" autocomplete="off" placeholder="例: 香典"></label>
+      <label class="tr" id="a-past-row"><span class="sub">これまでの項目から選ぶ</span><select id="a-past"></select></label>
       <label class="tr"><span>金額</span><input id="a-amount" type="text" inputmode="numeric" autocomplete="off"></label>
-      <label class="tr"><span>日付</span><input id="a-date" type="date"></label>
-      <label class="tr"><span>メモ</span><input id="a-memo" type="text" autocomplete="off"></label>
+      <label class="tr"><span>日付<span class="sub lsub" id="a-month"></span></span><input id="a-date" type="date"></label>
+      <label class="tr" id="a-memo-row"><span>メモ</span><input id="a-memo" type="text" autocomplete="off"></label>
     </div>
     <p id="a-error" class="error small"></p>
     <button type="button" id="a-save" class="full">記録</button>
@@ -517,6 +518,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=51"></script>
+  <script type="module" src="js/app.js?v=52"></script>
 </body>
 </html>

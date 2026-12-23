@@ -639,3 +639,14 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
 .sv-bh b { font-size: 16px; }
 .ac-top { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
 button.link.ac-pf { display: block; margin-left: 24px; padding: 0; font-size: 12px; min-height: 28px; }
+/* 貯蓄の一覧: イオンとUFJを横に並べる（狭い画面は縦） */
+.sv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0 32px; }
+.sv-grid .sv-b { border-top: none; padding: 4px 0 14px; }
+.sv-rk { max-width: 460px; }
+.gl-h { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.gl-h.ac-ex { color: #1a7f37; }
+.ac-r.gl { padding-left: 14px; }
+.ac-r.gl-sum { font-size: 18px; font-weight: 700; background: var(--sel); border-radius: 6px; padding: 7px 10px; margin: 4px 0; }
+#a-name-row, #a-past-row { grid-template-columns: 7em 1fr !important; }
+#a-past-row select { width: 100%; }
+#a-name { text-align: left !important; }

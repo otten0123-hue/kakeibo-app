@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=51';
-import * as D from './drive.js?v=51';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem } from './store.js?v=51';
-import * as P from './payslip.js?v=51';
-import * as XL from './xlsx.js?v=51';
+import * as C from './calc.js?v=52';
+import * as D from './drive.js?v=52';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem, saveLegacyAdd } from './store.js?v=52';
+import * as P from './payslip.js?v=52';
+import * as XL from './xlsx.js?v=52';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1283,6 +1283,7 @@ function openFix(ln, focus) {
   $('fx-amount').value = ln.src === 'new' ? '' : C.yen(ln.amount);
   $('fx-goal-row').hidden = !ln.canExclude;
   setFixGoal(!!ln.exclude);
+  $('fx-del').hidden = !(ln.added || (ln.src === 'ledger' && !ln.dep));
   $('fx-error').textContent = '';
   $('fix-dialog').showModal();
   (focus === 'memo' && !ln.dep ? $('fx-memo') : $('fx-amount')).select();
@@ -1320,6 +1321,26 @@ async function saveFix() {
   }
 }
 
+// 自分で足した出し入れを消す（Excelから移した項目は消せない）
+async function deleteFix() {
+  const ln = fixTarget;
+  if (!confirm(`「${ln.label}」${C.yen(ln.amount)} を削除しますか？`)) return;
+  $('fx-del').disabled = true;
+  try {
+    if (ln.src === 'legacy') await saveLegacyItem(ln.month, ln.account, ln.idx, { remove: true, toRakuten: ln.toRakuten });
+    else {
+      const e = state.ledger.find((x) => x.id === ln.id);
+      await saveEntries({ remove: e.transferId ? state.ledger.filter((x) => x.transferId === e.transferId) : [e] });
+    }
+    $('fix-dialog').close();
+    renderAll();
+  } catch (e) {
+    $('fx-error').textContent = e.message;
+  } finally {
+    $('fx-del').disabled = false;
+  }
+}
+
 // 貯蓄の一覧: 口座ごとに、見込み（定期）と実績（定期＋イレギュラー）を並べる。口座のページの年間目標と同じ計算・同じ形
 function acctYear(id, y) {
   return C.accountYear({ months: cache.months, legacy: state.legacy, ledger: state.ledger, settings: state.settings, moves: cache.moves }, y, id, thisMonth(), planDeposit);
@@ -1332,13 +1353,14 @@ function goalRows(d) {
   const ex = d.excluded.filter((l) => !l.toRakuten);
   const diff = d.actual - d.goal;
   return [
-    acRow('', '見込み（定期貯金）', C.yen(d.goal)),
-    acRow('ac-top', '実績：定期', C.yen(d.regular)),
-    acRow('', '実績：イレギュラー', h('span', { class: d.irregular < 0 ? 'ng' : '' }, plus(d.irregular))),
-    acRow('big', '実績の合計', h('span', { class: d.actual < 0 ? 'ng' : '' }, C.yen(d.actual))),
+    acRow('', '見込み', C.yen(d.goal)),
+    h('div', { class: 'gl-h' }, '実績'),
+    acRow('gl', '定期貯金', C.yen(d.regular)),
+    acRow('gl', 'その他', h('span', { class: d.irregular < 0 ? 'ng' : '' }, plus(d.irregular))),
+    acRow('gl-sum', '実績の合計', h('span', { class: d.actual < 0 ? 'ng' : '' }, C.yen(d.actual))),
     acRow('', '見込みとの差', diff >= 0 ? `${plus(diff)}　達成` : h('span', { class: 'ng' }, `${C.yen(diff)}　未達`)),
-    ex.length ? acRow('ac-ex ac-top', '含めない（実績に数えていない）', '') : null,
-    ...ex.map((l) => acRow('ac-ex ac-in', lineName(l), plus(l.amount))),
+    ex.length ? h('div', { class: 'gl-h ac-ex' }, '含めない') : null,
+    ...ex.map((l) => acRow('ac-ex gl', lineName(l), plus(l.amount))),
   ];
 }
 function renderSavingYear() {
@@ -1349,14 +1371,15 @@ function renderSavingYear() {
   $('sy-year').textContent = `${y}年`;
   $('sy-prev').disabled = y <= Number(firstDataMonth().slice(0, 4));
   $('sy-next').disabled = y >= cur + 1;
-  const out = C.ROUTINE_ACCOUNTS.map(({ account }) => {
+  const banks = C.ROUTINE_ACCOUNTS.map(({ account }) => {
     const d = acctYear(account, y);
     return h('div', { class: 'sv-b' },
       h('div', { class: 'sv-bh' }, h('b', {}, brandOf(account).short), h('span', { class: 'sub' }, goalText(d))),
       goalRows(d));
   });
   const mv = cache.moves.filter((m) => m.to === 'rakuten' && m.month.startsWith(`${y}-`));
-  out.push(h('div', { class: 'sv-b' },
+  const out = [h('div', { class: 'sv-grid' }, banks)];
+  out.push(h('div', { class: 'sv-b sv-rk' },
     h('div', { class: 'sv-bh' }, h('b', {}, '楽天証券へ移動'), h('span', { class: 'sub' }, '実績からは引いていない')),
     mv.map((m) => acRow('', `${brandOf(m.from).short}から（${Number(m.month.slice(5))}月）`, C.yen(m.amount))),
     acRow(mv.length ? 'ac-top big' : '', '移動の合計', C.yen(mv.reduce((t, m) => t + m.amount, 0)))));
@@ -1596,7 +1619,9 @@ function openAccount(id) {
   accForm.editRoutine = false;
   $('a-amount').value = '';
   $('a-memo').value = '';
+  $('a-name').value = '';
   $('a-date').value = today();
+  renderMoveMonth();
   $('a-error').textContent = '';
   setAccKind('send');
   renderAccount();
@@ -1609,12 +1634,12 @@ function setAccKind(kind) {
   const id = accForm.id;
   const others = [...C.savingAccountIds(state.settings).filter((x) => x !== id), 'salary'];
   $('a-to').replaceChildren(...others.map((x) => h('option', { value: x }, accountName(x))));
-  const cats = state.settings.categories.filter((c) => !c.hidden && (kind === 'in' ? c.group === 'income' : c.group === 'special'));
-  $('a-cat').replaceChildren(...cats.map((c) => h('option', { value: c.name }, c.name)));
-  if (kind === 'in' && cats.some((c) => c.name === '利息')) $('a-cat').value = '利息';
-  if (kind === 'out' && cats.some((c) => c.name === 'その他')) $('a-cat').value = 'その他';
+  const past = pastNames(id, kind);
+  $('a-past').replaceChildren(h('option', { value: '' }, '選ぶ'), ...past.map((n) => h('option', { value: n }, n)));
   $('a-to-row').hidden = kind !== 'send';
-  $('a-cat-row').hidden = kind === 'send';
+  $('a-name-row').hidden = kind === 'send';
+  $('a-past-row').hidden = kind === 'send' || !past.length;
+  $('a-memo-row').hidden = kind !== 'send';
   $('a-save').textContent = { send: '送金を記録', in: '入金を記録', out: '引き出しを記録' }[kind];
 }
 
@@ -1735,10 +1760,40 @@ async function saveRoutine(id, amount) {
   }
 }
 
+// その口座でこれまでに使った内容（新しい順）。入金と引き出しで分ける
+function pastNames(id, kind) {
+  const ok = (v) => (kind === 'in' ? v > 0 : v < 0);
+  const out = [];
+  for (const e of state.ledger) if (e.account === id && ['income', 'expense'].includes(e.type) && ok(e.amount) && e.category !== C.PROFIT) out.push([e.month, e.memo || e.category]);
+  for (const r of (state.legacy && state.legacy.months) || []) {
+    for (const it of (r[id] && r[id].items) || []) if (ok(it.amount) && !/楽天証券/.test(it.memo || '')) out.push([r.month, it.memo]);
+  }
+  return [...new Set(out.sort((a, b) => b[0].localeCompare(a[0])).map((x) => (x[1] || '').trim()).filter(Boolean))];
+}
+// 記録の分類。同じ名前の分類があればそれ、なければ「その他収入」「その他」。給与・賞与は手取りに数えてしまうので使わない
+function moveCategory(kind, name) {
+  const c = state.settings.categories.find((x) => x.name === name && x.group === (kind === 'in' ? 'income' : 'special'));
+  return c && !['給与', '賞与'].includes(name) ? name : kind === 'in' ? 'その他収入' : 'その他';
+}
+function renderMoveMonth() {
+  const d = $('a-date').value;
+  $('a-month').textContent = d ? `${monthLabel(C.accountingMonth(d, startDay()))}に入ります` : '';
+}
+// Excelの頃の月に足す形にする。口座どうしの送金は、両方の口座に足す
+function legacyMoves(entries) {
+  return entries.filter((e) => e.account !== 'salary').map((e) => {
+    const p = e.type === 'transfer' ? entries.find((x) => x !== e) : null;
+    const auto = p ? `${shortName(p.account).replace(/^楽天$/, '楽天証券')}${e.amount < 0 ? 'へ' : 'から'}` : '';
+    return { account: e.account, amount: e.amount, memo: p ? auto + (e.memo ? `（${e.memo}）` : '') : e.memo, date: e.date };
+  });
+}
+
 async function saveAccountMove() {
   $('a-error').textContent = '';
   const id = accForm.id;
   const kind = accForm.kind;
+  const name = $('a-name').value.trim();
+  if (kind !== 'send' && !name) { $('a-error').textContent = '内容を入れてください'; return; }
   let entries;
   try {
     entries = C.makeEntries({
@@ -1747,8 +1802,8 @@ async function saveAccountMove() {
       date: $('a-date').value,
       account: id,
       toAccount: $('a-to').value,
-      category: $('a-cat').value,
-      memo: $('a-memo').value,
+      category: moveCategory(kind, name),
+      memo: kind === 'send' ? $('a-memo').value : name,
     }, state.settings);
   } catch (e) {
     $('a-error').textContent = e.message.replace('振替先', '送金先');
@@ -1756,7 +1811,10 @@ async function saveAccountMove() {
   }
   $('a-save').disabled = true;
   try {
-    await saveEntries({ upsert: entries });
+    // Excelの頃の月に入れるときは、Excelから移したデータの、その月に足す
+    if (entries[0].month < ledgerStart()) await saveLegacyAdd(entries[0].month, legacyMoves(entries));
+    else await saveEntries({ upsert: entries });
+    $('a-name').value = '';
     $('a-amount').value = '';
     $('a-memo').value = '';
     renderAll();
@@ -2363,17 +2421,29 @@ function exportRowExcel(rec) {
   const memoCol = (col) => XL.colIndex(col) + 1;
   if (rec.aeon) {
     if (rec.aeon.deposit != null) o.S = rec.aeon.deposit;
-    for (const it of rec.aeon.items || []) { o[it.col] = it.amount; if (it.memo) o[colOf(memoCol(it.col))] = it.memo; }
+    for (const it of (rec.aeon.items || []).filter((x) => x.col)) { o[it.col] = it.amount; if (it.memo) o[colOf(memoCol(it.col))] = it.memo; }
   }
   if (rec.ufj) {
     if (rec.ufj.deposit != null) o.AD = partsCell(rec.ufj.deposit, rec.ufj.depositParts);
-    for (const it of rec.ufj.items || []) { o[it.col] = it.amount; if (it.memo) o[colOf(memoCol(it.col))] = it.memo; }
+    for (const it of (rec.ufj.items || []).filter((x) => x.col)) { o[it.col] = it.amount; if (it.memo) o[colOf(memoCol(it.col))] = it.memo; }
   }
   if (rec.rakuten) {
     if (rec.rakuten.deposit1) o.AM = rec.rakuten.deposit1;
     if (rec.rakuten.deposit2) o.AN = rec.rakuten.deposit2;
     if (rec.rakuten.profit) o.AO = rec.rakuten.profit;
   }
+  // アプリで足した分（列が決まっていない）は、空いている列へ。空きがなければ最後の列にまとめる
+  const put = (acc, colsOf) => {
+    for (const it of ((rec[acc] && rec[acc].items) || []).filter((x) => !x.col)) {
+      const cols = colsOf(it);
+      const c = cols.find((x) => o[x] == null) || cols[cols.length - 1];
+      const mc = colOf(memoCol(c));
+      o[c] = (o[c] || 0) + it.amount;
+      o[mc] = [o[mc], it.memo].filter(Boolean).join('・');
+    }
+  };
+  put('aeon', (it) => (it.amount > 0 ? ['T', 'V'] : ['X', 'Z']));
+  put('ufj', () => ['AE', 'AG', 'AI']);
   if (rec.notes && rec.notes.length) o.AT = rec.notes.map((n) => `${n.col}: ${n.text}`).join(' / ');
   return o;
 }
@@ -2745,6 +2815,9 @@ function bind() {
   for (const b of $('i-scope').querySelectorAll('button')) b.addEventListener('click', () => setScope(b.dataset.scope));
   $('item-form').addEventListener('submit', saveItem);
   $('i-cancel').addEventListener('click', () => $('item-dialog').close());
+  $('fx-del').addEventListener('click', deleteFix);
+  $('a-date').addEventListener('change', renderMoveMonth);
+  $('a-past').addEventListener('change', () => { if ($('a-past').value) $('a-name').value = $('a-past').value; $('a-past').value = ''; });
   $('fx-cancel').addEventListener('click', () => $('fix-dialog').close());
   $('fix-form').addEventListener('submit', (ev) => { ev.preventDefault(); saveFix(); });
   $('i-reset').addEventListener('click', resetItem);

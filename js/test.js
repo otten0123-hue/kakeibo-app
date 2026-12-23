@@ -1,7 +1,7 @@
 // 計算モジュールのテストと、移行データの照合（Excelの計算結果と一致するか）
-import * as C from './calc.js?v=51';
-import * as PS from './payslip.js?v=51';
-import * as XL from './xlsx.js?v=51';
+import * as C from './calc.js?v=52';
+import * as PS from './payslip.js?v=52';
+import * as XL from './xlsx.js?v=52';
 
 const out = document.getElementById('out');
 let pass = 0;
@@ -434,6 +434,14 @@ function unitTests() {
     eq('楽天: 6月の入金はどの銀行からか', r.rows[5].lines.map((l) => `${l.label}${l.amount}`).join('/'), 'イオンから1000/UFJから300/利確・損切り-7');
     eq('楽天: 利確・損切りのあとの残高', r.rows[11].balance, 1293 - 40);
     eq('楽天: 利確・損切りは生活費・手取りに入らない', JSON.stringify([C.summarizeLedger([pf], '2026-12', settings).living, C.summarizeLedger([pf], '2026-12', settings).net]), '[0,null]');
+  }
+  // Excelの頃の月に足した出し入れ
+  {
+    const legacy = { months: [{ month: '2026-10', aeon: { deposit: 100, items: [{ amount: -30, memo: '香典', added: true }] } }] };
+    const settings = { ledgerStartMonth: '2026-12' };
+    const d = C.accountYear({ months: C.buildMonthly({ legacy, plans: { months: [] }, ledger: [], settings }), legacy, ledger: [], settings, moves: [] }, 2026, 'aeon', '2026-11');
+    eq('足した出し入れ: 残高と実績に入る', `${d.rows[9].balance}|${d.actual}`, '70|70');
+    eq('足した出し入れ: 消せる印', d.rows[9].lines.map((l) => !!l.added).join(), 'false,true');
   }
   // バックアップの xlsx
   eq("CRC32（123456789）", XL.crc32(new TextEncoder().encode("123456789")).toString(16), "cbf43926");

@@ -1468,7 +1468,7 @@ export function accountYear({ months, legacy, ledger, settings, moves }, year, a
           const k = sent.indexOf(it.amount);
           if (k >= 0) sent.splice(k, 1);
           const toRakuten = it.amount < 0 && (k >= 0 || /楽天証券/.test(it.memo || ''));
-          lines.push({ src: 'legacy', account, month: m, idx: i, label: it.memo || '', amount: it.amount, toRakuten, reg: isBonusItem(account, it), exclude: toRakuten || !!it.exclude, canExclude: !toRakuten && !isBonusItem(account, it) });
+          lines.push({ src: 'legacy', account, month: m, idx: i, label: it.memo || '', amount: it.amount, toRakuten, reg: isBonusItem(account, it), exclude: toRakuten || !!it.exclude, canExclude: !toRakuten && !isBonusItem(account, it), added: !!it.added });
         });
       } else {
         lines.push(...accountLedgerLines(act, m, account));
@@ -1525,7 +1525,7 @@ function accountLedgerLines(act, month, account) {
     const pair = e.transferId ? act.find((x) => x.transferId === e.transferId && x !== e) : null;
     const toRakuten = !dep && e.amount < 0 && !!pair && pair.account === 'rakuten';
     const auto = pair && names[pair.account] ? `${names[pair.account]}${e.amount < 0 ? 'へ' : 'から'}` : e.category || '';
-    const label = dep ? (/賞与/.test(e.memo || '') ? '賞与' : '定期貯金') : account === 'rakuten' && auto ? auto + (e.memo ? `（${e.memo}）` : '') : e.memo || auto;
+    const label = dep ? (/賞与/.test(e.memo || '') ? '賞与' : '定期貯金') : account === 'rakuten' && pair ? auto + (e.memo ? `（${e.memo}）` : '') : e.memo || auto;
     return { src: 'ledger', account, id: e.id, month, label, memo: e.memo || '', amount: e.amount, dep, reg: dep, noMemo: account === 'rakuten', toRakuten, exclude: toRakuten || !!e.exclude, canExclude: !dep && !toRakuten && account !== 'rakuten' };
   });
   return [...lines.filter((l) => l.dep), ...lines.filter((l) => !l.dep)];

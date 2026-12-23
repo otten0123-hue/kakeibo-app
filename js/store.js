@@ -1,6 +1,6 @@
 // ドライブ上のデータ（正本）の読み込みと保存。端末には保存しない（画面を開いている間だけメモリに持つ）。
-import * as D from './drive.js?v=51';
-import { ledgerYear, mergeBills } from './calc.js?v=51';
+import * as D from './drive.js?v=52';
+import { ledgerYear, mergeBills } from './calc.js?v=52';
 
 const CFG = window.KAKEIBO_CONFIG || {};
 
@@ -130,17 +130,11 @@ export async function saveBills(bills) {
 // Excelから移した月（legacy-monthly.json）の1件を直す。idx は 'deposit'（定期貯金）か items の番号。
 //   楽天証券は 'deposit1'・'deposit2'（入金）・'profit'（利確・損切り）。楽天証券への移動は、相手の口座の同じ額もそろえる
 //   保存の前に、その日の最初の1回だけ backup/ に直す前のファイルを控える
-export async function saveLegacyItem(month, account, idx, { amount, memo, exclude, from, toRakuten }) {
-  const id = state.files['legacy-monthly.json'];
-  const latest = await D.readJson(id);
-  const rec = (latest.months || []).find((m) => m.month === month);
-  if (rec && account === 'rakuten' && !rec.rakuten) rec.rakuten = {};
-  if (!rec || !rec[account]) throw new Error('この月の記録が見つかりません');
-  const d = new Date();
-  const day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const bk = await D.ensureFolder(state.folders.root, 'backup');
-  const bkName = `legacy-monthly.backup-${day}.json`;
-  if (!(await D.findChild(bk, bkName))) await D.writeJson(bk, bkName, latest);
+export async function saveLegacyItem(month, account, idx, { amount, memo, exclude, from, toRakuten, remove }) {
+  const { latest, rec } = await openLegacy(month);
+  if (account === 'rakuten' && !rec.rakuten) rec.rakuten = {};
+  if (!rec[account]) throw new Error('この月の記録が見つかりません');
+  await backupLegacy(latest);
   if (idx === 'deposit') rec[account].deposit = amount;
   else if (idx === 'profit') rec.rakuten.profit = amount;
   else if (idx === 'deposit1' || idx === 'deposit2') {
@@ -153,13 +147,54 @@ export async function saveLegacyItem(month, account, idx, { amount, memo, exclud
     if (!it) throw new Error('この項目が見つかりません');
     const rk = rec.rakuten || {};
     const k = toRakuten ? ['deposit1', 'deposit2'].find((x) => rk[x] && rk[x] === -it.amount) : null;
-    if (k) rk[k] = -amount;
+    if (remove) {
+      if (!it.added) throw new Error('Excelから移した項目は消せません');
+      if (k) delete rk[k];
+      rec[account].items.splice(idx, 1);
+    } else if (k) rk[k] = -amount;
     it.amount = amount;
     it.memo = memo;
     if (exclude === true) it.exclude = true;
     else if (exclude === false) delete it.exclude;
   }
+  await writeLegacy(latest);
+}
+
+// Excelの頃の月に、書き忘れていた出し入れを足す。added の印を付け、あとで消せるのはこの印のあるものだけ
+export async function saveLegacyAdd(month, list) {
+  const { latest, rec } = await openLegacy(month);
+  await backupLegacy(latest);
+  for (const { account, amount, memo, date } of list) {
+    if (account === 'rakuten') {
+      const rk = rec.rakuten || (rec.rakuten = {});
+      const slot = ['deposit1', 'deposit2'].find((k) => !rk[k]);
+      if (amount < 0) throw new Error('この月の楽天証券からの出金は入れられません（Excelに出金の欄がないため）');
+      if (!slot) throw new Error('この月の楽天証券の入金は、もう2件入っています');
+      rk[slot] = amount;
+    } else {
+      const a = rec[account] || (rec[account] = {});
+      (a.items || (a.items = [])).push({ amount, memo, date, added: true });
+    }
+  }
+  await writeLegacy(latest);
+}
+
+async function openLegacy(month) {
+  const latest = await D.readJson(state.files['legacy-monthly.json']);
+  const rec = (latest.months || []).find((m) => m.month === month);
+  if (!rec) throw new Error('この月の記録が見つかりません');
+  return { latest, rec };
+}
+async function backupLegacy(latest) {
+  const d = new Date();
+  const day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const bk = await D.ensureFolder(state.folders.root, 'backup');
+  const bkName = `legacy-monthly.backup-${day}.json`;
+  if (!(await D.findChild(bk, bkName))) await D.writeJson(bk, bkName, latest);
+}
+async function writeLegacy(latest) {
   latest.updatedAt = new Date().toISOString();
-  state.files['legacy-monthly.json'] = await D.writeJson(state.folders.data, 'legacy-monthly.json', latest, id);
+  state.files['legacy-monthly.json'] = await D.writeJson(state.folders.data, 'legacy-monthly.json', latest, state.files['legacy-monthly.json']);
   state.legacy = latest;
 }
+
