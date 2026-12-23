@@ -632,17 +632,8 @@ details.srow > summary.addrow::-webkit-details-marker { display: none; }
 #ac-months .ay-m:first-child { border-top: none; }
 .ac-ex { color: #1a7f37; }
 .ac-plan { color: var(--blue); }
-/* 貯蓄の一覧 */
-.sv-b { border-top: 1px solid var(--line-strong); padding: 10px 0; }
-.sv-b:first-child { border-top: none; padding-top: 2px; }
-.sv-bh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 4px; }
-.sv-bh b { font-size: 16px; }
 .ac-top { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
 button.link.ac-pf { display: block; margin-left: 24px; padding: 0; font-size: 12px; min-height: 28px; }
-/* 貯蓄の一覧: イオンとUFJを横に並べる（狭い画面は縦） */
-.sv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0 32px; }
-.sv-grid .sv-b { border-top: none; padding: 4px 0 14px; }
-.sv-rk { max-width: 460px; }
 .gl-h { font-size: 12px; color: var(--muted); margin-top: 8px; }
 .gl-h.ac-ex { color: #1a7f37; }
 .ac-r.gl { padding-left: 14px; }
@@ -651,3 +642,13 @@ button.link.ac-pf { display: block; margin-left: 24px; padding: 0; font-size: 12
 #a-past-row select { width: 100%; }
 #a-name { text-align: left !important; }
 .ac-d { color: var(--muted); font-size: 12px; margin-right: 6px; }
+/* 貯蓄: 口座ごとに1枚のカード。広い画面は2列 */
+.sv-yr .card-head { margin-bottom: 0; }
+.sv-yr { padding-top: 8px; padding-bottom: 8px; }
+#sv-accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; margin-top: 12px; }
+.sv-card { margin: 0; padding: 0; border-left: 5px solid; overflow: hidden; }
+button.sv-head { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; width: 100%; text-align: left; color: var(--text); background: var(--sel); border: none; border-bottom: 1px solid var(--line-strong); border-radius: 0; padding: 10px 12px; font-weight: 400; cursor: pointer; }
+button.sv-head > .ico { color: var(--muted); }
+button.sv-head .acc-amt { text-align: right; }
+button.sv-head .acc-amt .sub { display: block; }
+.sv-body { padding: 8px 14px 12px; }

@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=53';
-import * as D from './drive.js?v=53';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem, saveLegacyAdd } from './store.js?v=53';
-import * as P from './payslip.js?v=53';
-import * as XL from './xlsx.js?v=53';
+import * as C from './calc.js?v=54';
+import * as D from './drive.js?v=54';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem, saveLegacyAdd } from './store.js?v=54';
+import * as P from './payslip.js?v=54';
+import * as XL from './xlsx.js?v=54';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1226,16 +1226,6 @@ function renderSaving() {
     h('span', { class: 'share' }, shares.map((id) => h('i', { style: `flex:${sb.actual[id]};background:${brandOf(id).bar}` }))),
     h('span', { class: 'prog-legend' }, shares.map((id) => h('span', {}, h('i', { style: `background:${brandOf(id).bar}` }), `${brandOf(id).short} ${Math.round((sb.actual[id] / tot) * 100)}%`))));
 
-  // 口座のカード。押すとその口座の入金・出金の画面
-  fill($('sv-accounts'), sb.ids.map((id) => {
-    const b = brandOf(id);
-    return h('button', { type: 'button', class: 'card acc-card', style: `border-left-color:${b.color}`, onclick: () => openBank(id) },
-      h('span', { class: `mark ${b.cls}`, style: b.cls === 'other' ? `background:${b.color}` : null }, b.mark),
-      h('span', { class: 'acc-name' }, h('b', {}, accountName(id).replace('（元本）', '')), h('span', { class: 'sub' }, accSub(id, month))),
-      h('span', { class: 'acc-amt' }, h('b', { class: 'num' }, C.yen(sb.actual[id]))),
-      icon('chevron-right'));
-  }));
-
   // 資産の推移（前年1月から今まで＝黒の実線、この先＝月々の貯金額で青の点線、来年12月まで）
   const nextMonthly = C.monthlySaving(s, C.addMonths(month, 1), planDeposit) || 0;
   const from = `${Number(month.slice(0, 4)) - 1}-01`;
@@ -1389,19 +1379,30 @@ function renderSavingYear() {
   $('sy-year').textContent = `${y}年`;
   $('sy-prev').disabled = y <= Number(firstDataMonth().slice(0, 4));
   $('sy-next').disabled = y >= cur + 1;
-  const banks = C.ROUTINE_ACCOUNTS.map(({ account }) => {
-    const d = acctYear(account, y);
-    return h('div', { class: 'sv-b' },
-      h('div', { class: 'sv-bh' }, h('b', {}, brandOf(account).short), h('span', { class: 'sub' }, goalText(d))),
-      goalRows(d));
-  });
-  const mv = cache.moves.filter((m) => m.to === 'rakuten' && m.month.startsWith(`${y}-`));
-  const out = [h('div', { class: 'sv-grid' }, banks)];
-  out.push(h('div', { class: 'sv-b sv-rk' },
-    h('div', { class: 'sv-bh' }, h('b', {}, '楽天証券へ移動'), h('span', { class: 'sub' }, '実績からは引いていない')),
-    mv.map((m) => acRow('', `${brandOf(m.from).short}から（${Number(m.month.slice(5))}月）`, C.yen(m.amount))),
-    acRow(mv.length ? 'ac-top big' : '', '移動の合計', C.yen(mv.reduce((t, m) => t + m.amount, 0)))));
-  fill($('sv-year'), out);
+  // 口座ごとに1枚のカード: 見出し（印・名前・今の残高。押すと口座のページ）と、その年の見込み・実績
+  const sb = cache.sb;
+  fill($('sv-accounts'), sb.ids.map((id) => {
+    const b = brandOf(id);
+    const routine = C.ROUTINE_ACCOUNTS.some((r) => r.account === id);
+    const d = routine ? acctYear(id, y) : null;
+    let body = [];
+    if (routine) body = goalRows(d);
+    else if (id === 'rakuten') {
+      const mv = cache.moves.filter((m) => m.to === 'rakuten' && m.month.startsWith(`${y}-`));
+      body = [
+        h('div', { class: 'gl-h' }, '楽天証券へ移動（実績からは引いていない）'),
+        ...mv.map((m) => acRow('gl', `${brandOf(m.from).short}から（${Number(m.month.slice(5))}月）`, C.yen(m.amount))),
+        acRow('gl-sum', '移動の合計', C.yen(mv.reduce((t, m) => t + m.amount, 0))),
+      ];
+    }
+    return h('section', { class: 'card sv-card', style: `border-left-color:${b.color}` },
+      h('button', { type: 'button', class: 'sv-head', onclick: () => openBank(id) },
+        h('span', { class: `mark ${b.cls}`, style: b.cls === 'other' ? `background:${b.color}` : null }, b.mark),
+        h('span', { class: 'acc-name' }, h('b', {}, accountName(id).replace('（元本）', '')), h('span', { class: 'sub' }, routine ? goalText(d) + (b.note ? `（${b.note}）` : '') : accSub(id))),
+        h('span', { class: 'acc-amt' }, h('span', { class: 'sub' }, '今の残高'), h('b', { class: 'num' }, C.yen(sb.actual[id]))),
+        icon('chevron-right')),
+      body.length ? h('div', { class: 'sv-body' }, body) : null);
+  }));
 }
 
 // 口座の下の1行（例: 定期貯金 月110,000・6・12月は＋200,000／元本：イオンから150万・UFJから100万）

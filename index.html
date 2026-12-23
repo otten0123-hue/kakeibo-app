@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="manifest" href="manifest.webmanifest?v=2">
-  <link rel="stylesheet" href="style.css?v=53">
+  <link rel="stylesheet" href="style.css?v=54">
   <title>家計簿</title>
 </head>
 <body>
@@ -148,7 +148,7 @@
             <span class="sub">押すと、月ごとの資産の推移</span>
           </button>
         </div>
-        <section class="card" id="sv-year-card">
+        <section class="card sv-yr" id="sv-year-card">
           <div class="card-head">
             <h2 id="sv-year-title">貯蓄の一覧</h2>
             <div class="yearnav">
@@ -157,10 +157,9 @@
               <button type="button" class="icon" id="sy-next" aria-label="次の年"><span data-icon="chevron-right"></span></button>
             </div>
           </div>
-          <div id="sv-year"></div>
         </section>
         <div id="sv-accounts"></div>
-        <p class="sub hint">口座を押すと、月ごとの出し入れ</p>
+        <p class="sub hint">口座の名前を押すと、月ごとの出し入れ</p>
         <section class="card">
           <h2 class="ih"><span data-icon="line"></span>資産の推移（グラフ）</h2>
           <div id="sv-line" class="vchart"></div>
@@ -519,6 +518,6 @@
 
   <!-- ?v= は更新時に番号を上げる（ブラウザに古いファイルが残らないように） -->
   <script src="config.js?v=2"></script>
-  <script type="module" src="js/app.js?v=53"></script>
+  <script type="module" src="js/app.js?v=54"></script>
 </body>
 </html>
