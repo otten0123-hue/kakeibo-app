@@ -1,11 +1,11 @@
 // 画面の制御。計算は calc.js、ドライブの読み書きは store.js / drive.js。
 // 画面は Excel のセクションに合わせて「給料・生活費・貯蓄」＋設定。
 // 色の決まり: 黒＝確定／青＝見立て・予定・未確定・未入金／赤＝マイナス・赤字・要対応
-import * as C from './calc.js?v=54';
-import * as D from './drive.js?v=54';
-import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem, saveLegacyAdd } from './store.js?v=54';
-import * as P from './payslip.js?v=54';
-import * as XL from './xlsx.js?v=54';
+import * as C from './calc.js?v=55';
+import * as D from './drive.js?v=55';
+import { state, load, isSetUp, saveEntries, saveSettings, importFile, importTargets, savePayslips, saveBills, saveLegacyItem, saveLegacyAdd } from './store.js?v=55';
+import * as P from './payslip.js?v=55';
+import * as XL from './xlsx.js?v=55';
 
 const $ = (id) => document.getElementById(id);
 const yen = (n) => (n == null ? '—' : C.yen(n));
@@ -1813,6 +1813,9 @@ async function saveAccountMove() {
   const kind = accForm.kind;
   const name = $('a-name').value.trim();
   if (kind !== 'send' && !name) { $('a-error').textContent = '内容を入れてください'; return; }
+  // 口座どうしの移動を入金・引き出しで入れると、相手の口座に入らない。送金を案内する
+  if (kind === 'out' && id !== 'rakuten' && /楽天/.test(name)) { $('a-error').textContent = '楽天証券へ移すときは、上の「送金」を選んでください'; return; }
+  if (kind === 'in' && id === 'rakuten' && /イオン|UFJ/i.test(name)) { $('a-error').textContent = 'イオン・UFJから移すときは、その口座のページの「送金」で入れてください'; return; }
   let entries;
   try {
     entries = C.makeEntries({
